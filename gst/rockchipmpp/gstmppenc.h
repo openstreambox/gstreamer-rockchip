@@ -250,6 +250,7 @@ gboolean gst_mpp_enc_cfg_set_u32 (GstMppEnc * self, const gchar * key,
 void gst_mpp_enc_snapshot_rate_info (GstVideoEncoder * encoder,
     GstMppEncRateInfo * rate);
 
+GstFlowReturn gst_mpp_enc_check_input (GstVideoEncoder * encoder);
 gboolean gst_mpp_enc_apply_properties (GstVideoEncoder * encoder);
 gboolean gst_mpp_enc_apply_properties_full (GstVideoEncoder * encoder,
     GstMppEncSnapshotPropertiesFunc snapshot_codec_properties,

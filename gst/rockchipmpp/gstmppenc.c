@@ -1445,7 +1445,7 @@ gst_mpp_enc_handle_runtime_error (GstVideoEncoder * encoder,
 
 /* Drains the kernel fault bridge and, when enough faults inside the window
  * were attributed to one of this element's own MPP sessions, drives the
- * UNCHANGED restart path above.
+ * restart path above.
  *
  * MPP_ERR_VPUHW is not a fabricated status: it is libmpp's own 'VPU hardware
  * error', which is exactly what the kernel's mpp_task_error reports, and it
@@ -2649,29 +2649,44 @@ gst_mpp_enc_get_max_pending (GstVideoEncoder * encoder)
   return max_pending;
 }
 
-static GstFlowReturn
-gst_mpp_enc_handle_frame (GstVideoEncoder * encoder, GstVideoCodecFrame * frame)
+/* Called under the stream lock, before applying properties or taking mutex. */
+GstFlowReturn
+gst_mpp_enc_check_input (GstVideoEncoder * encoder)
 {
   GstMppEnc *self = GST_MPP_ENC (encoder);
-  GstBuffer *buffer;
-  GstFlowReturn ret = GST_FLOW_OK;
-
-  /* FLUSH_STOP clears the pad flag before the serialized flush callback
-   * can run. Only that callback can admit the next generation. */
-  gint generation = self->admitted_generation;
   gboolean cancelled;
 
   GST_OBJECT_LOCK (encoder->sinkpad);
   cancelled = GST_PAD_IS_FLUSHING (encoder->sinkpad);
   GST_OBJECT_UNLOCK (encoder->sinkpad);
 
+  /* FLUSH_STOP clears the pad flag before the serialized flush callback
+   * can run. Only that callback can admit the next generation. */
+  if (cancelled || GST_MPP_ENC_FLUSHING (encoder) ||
+      self->admitted_generation != g_atomic_int_get (&self->flush_generation))
+    return GST_FLOW_FLUSHING;
+
+  return self->mpi ? self->task_ret : GST_FLOW_ERROR;
+}
+
+static GstFlowReturn
+gst_mpp_enc_handle_frame (GstVideoEncoder * encoder, GstVideoCodecFrame * frame)
+{
+  GstMppEnc *self = GST_MPP_ENC (encoder);
+  GstBuffer *buffer;
+  gint generation = self->admitted_generation;
+  GstFlowReturn ret = gst_mpp_enc_check_input (encoder);
+
   GST_DEBUG_OBJECT (self, "handling frame %d", frame->system_frame_number);
 
   GST_MPP_ENC_LOCK (encoder);
 
-  if (cancelled || GST_MPP_ENC_FLUSHING (encoder) ||
+  if (GST_MPP_ENC_FLUSHING (encoder) ||
       generation != g_atomic_int_get (&self->flush_generation))
     goto flushing;
+
+  if (ret != GST_FLOW_OK)
+    goto drop;
 
   if (self->task_ret != GST_FLOW_OK) {
     ret = self->task_ret;

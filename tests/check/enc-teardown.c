@@ -309,6 +309,34 @@ static gpointer finish_flush(gpointer data) {
   return GINT_TO_POINTER(gst_harness_push_event(data, gst_event_new_flush_stop(TRUE)));
 }
 
+GST_START_TEST(test_unadmitted_generation_keeps_settings_pending) {
+  const char *factories[] = {"mpph264enc", "mpph265enc", "mppvp8enc", "mppjpegenc"};
+  for (guint i = 0; i < G_N_ELEMENTS(factories); i++) {
+    mpp_mock_reset();
+    GstHarness *h = enc_test_harness(factories[i], INPUT_CAPS);
+    GstVideoEncoder *encoder = GST_VIDEO_ENCODER(h->element);
+    fail_unless_equals_int(enc_test_push(h, 0, 30), GST_FLOW_OK);
+    fail_unless(enc_test_wait_uint(mpp_mock_enc_packet_deinits, 1));
+    g_object_set(h->element, "bitrate", 500000, NULL);
+    guint configs = mpp_mock_control_count(MPP_ENC_SET_CFG);
+    /* Enter through the event callback so the sink pad is open, as it is
+     * after FLUSH_STOP clears its flag but before the flush callback runs. */
+    fail_unless(GST_VIDEO_ENCODER_GET_CLASS(encoder)->sink_event(
+        encoder, gst_event_new_flush_start()));
+    fail_unless_equals_int(enc_test_push(h, 1, 30), GST_FLOW_FLUSHING);
+    fail_unless_equals_int(mpp_mock_control_count(MPP_ENC_SET_CFG), configs);
+    fail_unless(gst_harness_push_event(h, gst_event_new_flush_stop(TRUE)));
+    GstSegment segment;
+    gst_segment_init(&segment, GST_FORMAT_TIME);
+    fail_unless(gst_harness_push_event(h, gst_event_new_segment(&segment)));
+    fail_unless_equals_int(enc_test_push(h, 2, 30), GST_FLOW_OK);
+    fail_unless(enc_test_wait_uint(mpp_mock_enc_packet_deinits, 2));
+    fail_unless(mpp_mock_control_count(MPP_ENC_SET_CFG) > configs);
+    gst_harness_teardown(h);
+  }
+}
+GST_END_TEST
+
 GST_START_TEST(test_flush_during_property_apply) {
   for (int overlap = 0; overlap <= 1; overlap++) {
     mpp_mock_reset();
@@ -366,6 +394,7 @@ static Suite *enc_teardown_suite(void) {
   tcase_add_test(tc, test_invalid_level_stays_refused);
   tcase_add_test(tc, test_late_caps_cannot_restart);
   tcase_add_test(tc, test_late_flush_cannot_restart);
+  tcase_add_test(tc, test_unadmitted_generation_keeps_settings_pending);
   tcase_add_test(tc, test_flush_during_property_apply);
   suite_add_tcase(suite, tc);
   return suite;

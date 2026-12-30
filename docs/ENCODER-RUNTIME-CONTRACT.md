@@ -89,11 +89,11 @@ coverage is not hardware or release qualification.
 
 ## Late input during teardown [EXISTS — host regression; board rerun outstanding]
 
-All four encoder subclasses (H.264, H.265, VP8 and JPEG) check the atomic
-flushing flag **before** applying per-frame properties. A rejected frame goes
-straight to the common handler, which retains ownership of frame disposal and
-returns `GST_FLOW_FLUSHING`. Its mutex, task-start guard, capacity-wait wakeup
-and second flushing check are unchanged. A genuine property/configuration
+All four encoder subclasses (H.264, H.265, VP8 and JPEG) use the common input
+check **before** applying per-frame properties. A flushing pad or encoder, or
+a generation still waiting for flush completion, returns `GST_FLOW_FLUSHING`.
+A missing context or failed task also prevents settings writes. The common
+handler owns frame disposal and rechecks after waits. A genuine property/configuration
 failure while running still returns `GST_FLOW_NOT_NEGOTIATED`.
 
 Final `PAUSED→READY` reset stops the output task and marks properties dirty.
