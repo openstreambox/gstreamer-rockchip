@@ -28,9 +28,10 @@ if [[ ${1:-} == fixture && $fault == rga_* ]]; then
     exit 0
   fi
 
-  printf '%s\n' "${GST_CHECKS:?}" >> dispatched
+  [[ -n ${GST_CHECKS:-} ]] || { echo 'unsplit converter' >&2; exit 124; }
+  printf '%s\n' "$GST_CHECKS" >> dispatched
   IFS=, read -ra names <<< "$GST_CHECKS"
-  if [[ $GST_CHECKS == "$solo" && $fault == rga_timeout ]]; then exec tail -f /dev/null; fi
+  if [[ $GST_CHECKS == "$solo" && $fault == rga_*timeout ]]; then exec tail -f /dev/null; fi
   records=()
   for name in "${names[@]}"; do
     records+=("$name:0")
@@ -55,6 +56,7 @@ if [[ ${1:-} == fixture && $fault == rga_* ]]; then
     echo "100%: Checks: ${#records[@]}, Failures: 0, Errors: 0"
   } > "$CK_LOG_FILE_NAME"
   if [[ $fault == rga_bad_summary ]]; then echo '100%: Checks: 0' >> "$CK_LOG_FILE_NAME"; fi
+  if [[ $fault == rga_asan_error && $GST_CHECKS == "$solo" ]]; then exit 65; fi
   if [[ $fault == rga_late_error && $GST_CHECKS == "$solo" ]]; then exit 66; fi
   exit 0
 fi
@@ -107,16 +109,16 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 check() {
-  local status=0 suite=harness
+  local status=0 name='rockchipmpp GstHarness factories and caps'
   export fault=$1
   mkdir "$fault"
-  if [[ $fault == rga_* ]]; then suite=rgaconvert; fi
+  if [[ $fault == rga_* ]]; then name='rockchiprga rgaconvert negotiation and DMA-BUF transform'; fi
   if [[ $fault == rga_stale ]]; then : > "$fault/rgaconvert-2.log"; fi
   if [[ $fault == rga_stale_inventory ]]; then : > "$fault/rgaconvert.executed"; fi
   (cd "$fault" && bash -c '
     source "$1/sanitize.sh"
-    run_tsan_groups "$2" 1 env bash "$1/tsan-harness.test.sh" fixture
-  ' _ "$here" "$suite") > "$fault/output" 2>&1 || status=$?
+    run_sanitized_test "$3" "$2" 1 env bash "$1/tsan-harness.test.sh" fixture
+  ' _ "$here" "$name" "${3:-tsan}") > "$fault/output" 2>&1 || status=$?
   if [[ $status != "$2" ]]; then
     cat "$fault/output" >&2
     echo "$fault: expected $2, got $status" >&2
@@ -169,3 +171,9 @@ check rga_list_error 66
 check rga_late_error 66
 check rga_timeout 124
 echo 'TSan rgaconvert scheduling checks passed'
+
+check rga_asan 0 asan
+diff -u expected rga_asan/dispatched
+check rga_asan_error 65 asan
+check rga_asan_timeout 124 asan
+echo 'ASan rgaconvert scheduling checks passed'

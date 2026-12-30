@@ -3,18 +3,24 @@
 # shell contracts, whose external gst-inspect is not sanitizer-linked.
 set -euo pipefail
 
-# Each fork with live workers can spend a second in TSan finalization.
-# Keep that window and Check isolation, but bound serial groups separately.
-run_tsan_groups() {
-  local key=$1 limit=$2 inventory group selected log executed
+# Converter stop waits and TSan child exits accumulate across Check forks.
+# Bound serial groups separately without shortening either wait.
+run_sanitized_test() {
+  local mode=$1 name=$2 limit=$3 inventory group selected log executed
+  local key=harness sanitizer=TSan
   local suite=rockchipmpp source=mpp_gstharness section=caps minimum=44 count=2
   local loop='' label=GstHarness
-  shift 2
-  if [[ $key == rgaconvert ]]; then
+  shift 3
+  local -a run=(timeout --kill-after=5 "$limit" "$@")
+  if [[ $name == 'rockchiprga rgaconvert negotiation and DMA-BUF transform' ]]; then
+    key=rgaconvert
+    if [[ $mode == asan ]]; then sanitizer=ASan; fi
     suite=rgaconvert source=rgaconvert section=element minimum=164 count=3 label=rgaconvert
     loop=test_error_fence_reclaims_quarantine_without_early_release
+  elif [[ $mode != tsan || $name != 'rockchipmpp GstHarness factories and caps' ]]; then
+    "${run[@]}"
+    return
   fi
-  local -a run=(timeout --kill-after=5 "$limit" "$@")
   [[ ! -e $key.list && ! -e $key.executed ]] || { echo "Stale $key inventory" >&2; exit 1; }
   "${run[@]}" --list-tests > "$key.list"
   inventory=$(jq -Rse --arg suite "$suite" --arg source "$source" \
@@ -47,7 +53,7 @@ run_tsan_groups() {
     selected=$(jq -er --argjson group "$group" '.[$group-1] | select(length > 0) | join(",")' <<< "$inventory")
     log="$PWD/$key-$group.log"
     [[ ! -e $log ]] || { echo "Stale Check log: $log" >&2; exit 1; }
-    echo "== TSan $label group $group =="
+    echo "== $sanitizer $label group $group =="
     GST_CHECKS="$selected" CK_LOG_FILE_NAME="$log" "${run[@]}"
     # Check lists loop tests once but logs each iteration separately.
     executed=$(jq -Rse --arg selected "$selected" --arg loop "$loop" \
@@ -132,9 +138,8 @@ jq -ce --arg mode "$1" '
   map(select(.name != "rockchipmpp plugin registration and properties" and
              .name != "rockchiprga d5 exact quality limits")) |
   if length < 15 or (unique_by(.name) | length) != length or
-     ($mode == "tsan" and
-       ((map(select(.name == "rockchipmpp GstHarness factories and caps")) | length) != 1 or
-        (map(select(.name == "rockchiprga rgaconvert negotiation and DMA-BUF transform")) | length) != 1)) or
+     ($mode == "tsan" and (map(select(.name == "rockchipmpp GstHarness factories and caps")) | length) != 1) or
+     (map(select(.name == "rockchiprga rgaconvert negotiation and DMA-BUF transform")) | length) != 1 or
      any(.[]; (.cmd[0] | startswith(env.PWD + "/") | not))
   then error("missing or unexpected C test command") else .[] end
 ' meson-info/intro-tests.json > c-tests.jsonl
@@ -154,11 +159,5 @@ while IFS= read -r test; do
   mapfile -d '' -t cmd < command.args
   mapfile -d '' -t vars < test.env
   export GST_REGISTRY_1_0="$build/${cmd[0]##*/}.registry"
-  if [[ $1 == tsan && $name == 'rockchipmpp GstHarness factories and caps' ]]; then
-    run_tsan_groups harness "$limit" env "${vars[@]}" "${cmd[@]}" < /dev/null
-  elif [[ $1 == tsan && $name == 'rockchiprga rgaconvert negotiation and DMA-BUF transform' ]]; then
-    run_tsan_groups rgaconvert "$limit" env "${vars[@]}" "${cmd[@]}" < /dev/null
-  else
-    timeout --kill-after=5 "$limit" env "${vars[@]}" "${cmd[@]}" < /dev/null
-  fi
+  run_sanitized_test "$1" "$name" "$limit" env "${vars[@]}" "${cmd[@]}" < /dev/null
 done < c-tests.jsonl
