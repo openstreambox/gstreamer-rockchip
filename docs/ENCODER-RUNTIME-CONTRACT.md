@@ -4,7 +4,9 @@
 
 The restart path reads defaults from the new context and writes the last
 accepted configuration again. MPP consumes change flags, so reusing the old
-object alone lost settings. Pending property updates stay pending. A failed
+object alone lost settings. An incomplete update retries its reference structure
+as well as its rate and mode controls, even after a restart. A requested resize
+stays pending until both MPP and the downstream caps accept it. A failed
 replacement produces one encode error. The task, flush and stop no longer
 call the lost context. `enc-restart` checks the first accepted H.264 and H.265
 picture, failed creation on send and poll, and refused reference restoration.

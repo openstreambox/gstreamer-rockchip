@@ -164,6 +164,7 @@ GST_START_TEST(test_refusing_both_anti_flicker_names_blocks_start) {
 GST_END_TEST
 
 /* Only this instance refuses a control. The shared mock dispatch is read-only. */
+extern unsigned mpp_mock_enc_ref_cfg_calls(void);
 static MppApi *original;
 static MpiCmd refused;
 static unsigned attempts;
@@ -190,7 +191,8 @@ static void retry_control(MpiCmd cmd) {
   api.control = refuse_once;
   enc->mpi = &api;
   GST_VIDEO_ENCODER_STREAM_UNLOCK(enc);
-  g_object_set(h->element, "header-mode", 1, "sei-mode", 1, "bitrate", 500000, NULL);
+  g_object_set(h->element, "header-mode", 1, "sei-mode", 1, "bitrate", 500000,
+               "num-temporal-layers", 2, NULL);
   GstFlowReturn refusal_flow = enc_test_push(h, 1, 30);
   int header = enc->applied_header, sei = enc->applied_sei;
   fail_unless_equals_int(enc_test_push(h, 2, 30), GST_FLOW_OK);
@@ -200,6 +202,7 @@ static void retry_control(MpiCmd cmd) {
   GST_VIDEO_ENCODER_STREAM_UNLOCK(enc);
   g_print("control %d attempts=%u refusal_flow=%d header=%d sei=%d\n", cmd, attempts, refusal_flow, header, sei);
   fail_unless_equals_int(attempts, 2);
+  fail_unless_equals_int(mpp_mock_enc_ref_cfg_calls(), 2);
   fail_unless_equals_int(refusal_flow, GST_FLOW_NOT_NEGOTIATED);
   fail_unless_equals_int(header, 0);
   fail_unless_equals_int(sei, 0);

@@ -558,6 +558,100 @@ GST_START_TEST(test_failed_send_restart) { failed_restart(FALSE, FALSE); } GST_E
 GST_START_TEST(test_failed_poll_restart) { failed_restart(TRUE, FALSE); } GST_END_TEST
 GST_START_TEST(test_rejected_reference_restore) { failed_restart(FALSE, TRUE); } GST_END_TEST
 
+extern unsigned mpp_mock_enc_queued_packets(void);
+extern unsigned mpp_mock_enc_ref_cfg_calls(void);
+extern unsigned mpp_mock_enc_ref_cfg_resets(void);
+
+static void pending_layers(gboolean reject) {
+  mpp_mock_reset();
+  mpp_mock_enc_arm_reset_drain();
+  GstHarness *h = enc_test_harness("mpph264enc",
+      "video/x-raw,format=NV12,width=320,height=240,framerate=30/1");
+  fail_unless_equals_int(enc_test_push(h, 0, 30), GST_FLOW_OK);
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_queued_packets, 1));
+  g_object_set(h->element, "num-temporal-layers", 2, "bitrate", 2000000000, NULL);
+  fail_unless_equals_int(enc_test_push(h, 1, 30), GST_FLOW_NOT_NEGOTIATED);
+  unsigned before = mpp_mock_enc_ref_cfg_calls();
+  mpp_mock_enc_fail_get(1, MPP_ERR_STREAM);
+  guint64 restarts = 0;
+  gint64 deadline = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+  do {
+    g_object_get(h->element, "encoder-restarts", &restarts, NULL);
+    if (!restarts)
+      g_thread_yield();
+  } while (!restarts && g_get_monotonic_time() < deadline);
+  fail_unless_equals_uint64(restarts, 1);
+  fail_unless_equals_int(mpp_mock_enc_ref_cfg_calls(), before + 1);
+  fail_unless_equals_int(mpp_mock_enc_ref_cfg_resets(), 1);
+  mpp_mock_enc_reject_ref_cfg(reject);
+  g_object_set(h->element, "bitrate", 500000, NULL);
+  GstFlowReturn flow = enc_test_push(h, 2, 30);
+  g_print("layer calls before=%u after=%u reject=%d flow=%d\n", before,
+          mpp_mock_enc_ref_cfg_calls(), reject, flow);
+  fail_unless_equals_int(flow, reject ? GST_FLOW_NOT_NEGOTIATED : GST_FLOW_OK);
+  fail_unless_equals_int(mpp_mock_enc_ref_cfg_calls(), before + 2);
+  if (reject) {
+    mpp_mock_enc_reject_ref_cfg(FALSE);
+    fail_unless_equals_int(enc_test_push(h, 3, 30), GST_FLOW_OK);
+    fail_unless_equals_int(mpp_mock_enc_ref_cfg_calls(), before + 3);
+  }
+  fail_unless_equals_int(mpp_mock_enc_ref_cfg_resets(), 1);
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_packet_deinits, 2));
+  fail_unless_equals_int(((GstMppEnc *)h->element)->applied_layers, 2);
+  gst_harness_teardown(h);
+}
+
+GST_START_TEST(test_pending_layers_survive_restart) { pending_layers(FALSE); } GST_END_TEST
+GST_START_TEST(test_pending_layers_can_still_be_refused) { pending_layers(TRUE); } GST_END_TEST
+
+static MppApi *size_api;
+static guint size_refusals;
+
+static MPP_RET reject_resize(MppCtx ctx, MpiCmd cmd, MppParam param) {
+  if (cmd == MPP_ENC_SET_CFG && size_refusals) {
+    size_refusals--;
+    return MPP_NOK;
+  }
+  return size_api->control(ctx, cmd, param);
+}
+
+GST_START_TEST(test_refused_size_stays_pending) {
+  mpp_mock_reset();
+  mpp_mock_rga_set_enabled(TRUE);
+  GstHarness *h = enc_test_harness("mppvp8enc",
+      "video/x-raw,format=NV12,width=320,height=240,framerate=30/1");
+  fail_unless_equals_int(enc_test_push(h, 0, 30), GST_FLOW_OK);
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_packet_deinits, 1));
+  GstMppEnc *enc = (GstMppEnc *)h->element;
+  GST_VIDEO_ENCODER_STREAM_LOCK(enc);
+  size_api = enc->mpi;
+  MppApi api = *size_api;
+  api.control = reject_resize;
+  size_refusals = 2;
+  enc->mpi = &api;
+  GST_VIDEO_ENCODER_STREAM_UNLOCK(enc);
+  g_object_set(h->element, "width", 160, NULL);
+  for (int i = 1; i <= 2; i++)
+    fail_unless_equals_int(enc_test_push(h, i, 30), GST_FLOW_NOT_NEGOTIATED);
+  fail_unless_equals_int(size_refusals, 0);
+  fail_unless_equals_int(enc_test_push(h, 3, 30), GST_FLOW_OK);
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_packet_deinits, 2));
+  fail_unless_equals_int(mpp_mock_enc_queued_packets(), 2);
+  MockEncPicture pic;
+  fail_unless(mpp_mock_enc_picture(1, &pic));
+  fail_unless_equals_int(pic.width, 160);
+  GstCaps *caps = gst_pad_get_current_caps(h->sinkpad);
+  int width;
+  fail_unless(caps && gst_structure_get_int(gst_caps_get_structure(caps, 0), "width", &width));
+  fail_unless_equals_int(width, 160);
+  gst_caps_unref(caps);
+  GST_VIDEO_ENCODER_STREAM_LOCK(enc);
+  enc->mpi = size_api;
+  GST_VIDEO_ENCODER_STREAM_UNLOCK(enc);
+  gst_harness_teardown(h);
+}
+GST_END_TEST
+
 static Suite *enc_restart_suite(void) {
   Suite *suite = suite_create("enc-restart");
   TCase *test_case = tcase_create("restart-budget");
@@ -576,6 +670,9 @@ static Suite *enc_restart_suite(void) {
   tcase_add_test(test_case, test_failed_send_restart);
   tcase_add_test(test_case, test_failed_poll_restart);
   tcase_add_test(test_case, test_rejected_reference_restore);
+  tcase_add_test(test_case, test_pending_layers_survive_restart);
+  tcase_add_test(test_case, test_pending_layers_can_still_be_refused);
+  tcase_add_test(test_case, test_refused_size_stays_pending);
   suite_add_tcase(suite, test_case);
   return suite;
 }

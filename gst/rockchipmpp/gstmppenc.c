@@ -876,7 +876,8 @@ gst_mpp_enc_apply_ref_cfg (GstVideoEncoder * encoder, guint num_temporal_layers)
     GST_ERROR_OBJECT (self, "failed to allocate a reference cfg");
     return FALSE;
   }
-  mpp_enc_ref_cfg_reset (self->ref_cfg);
+  if (mpp_enc_ref_cfg_reset (self->ref_cfg))
+    return FALSE;
 
   memset (lt_ref, 0, sizeof (lt_ref));
   memset (st_ref, 0, sizeof (st_ref));
@@ -957,13 +958,10 @@ gst_mpp_enc_apply_ref_cfg (GstVideoEncoder * encoder, guint num_temporal_layers)
       break;
   }
 
-  mpp_enc_ref_cfg_set_cfg_cnt (self->ref_cfg, lt_cnt, st_cnt);
-  if (lt_cnt)
-    mpp_enc_ref_cfg_add_lt_cfg (self->ref_cfg, lt_cnt, lt_ref);
-  if (st_cnt)
-    mpp_enc_ref_cfg_add_st_cfg (self->ref_cfg, st_cnt, st_ref);
-
-  if (mpp_enc_ref_cfg_check (self->ref_cfg)) {
+  if (mpp_enc_ref_cfg_set_cfg_cnt (self->ref_cfg, lt_cnt, st_cnt) ||
+      (lt_cnt && mpp_enc_ref_cfg_add_lt_cfg (self->ref_cfg, lt_cnt, lt_ref)) ||
+      (st_cnt && mpp_enc_ref_cfg_add_st_cfg (self->ref_cfg, st_cnt, st_ref)) ||
+      mpp_enc_ref_cfg_check (self->ref_cfg)) {
     GST_ERROR_OBJECT (self, "temporal-layer ref cfg check failed");
     return FALSE;
   }
@@ -1085,40 +1083,6 @@ gst_mpp_enc_apply_properties_full (GstVideoEncoder * encoder,
       && !configure_codec_properties (encoder, codec_snapshot))
     codec_error = TRUE;
 
-  /* Apply a pending temporal-layer reference-structure change before the rest
-   * of the config; the ref cfg governs the GOP structure the RC then sizes to.
-   *
-   * A refusal fails the whole apply. Discarding it would leave MPP encoding
-   * with the PREVIOUS reference structure while the element reports the
-   * requested layer count, and the rate controller would then be sized against
-   * a GOP that does not exist. The request stays outstanding -- ref_dirty was
-   * cleared optimistically with the snapshot -- so the next apply retries it
-   * rather than abandoning the transition; prop_dirty has to come back with it,
-   * because the next apply short-circuits on prop_dirty alone. */
-  if (properties.ref_dirty
-      && !gst_mpp_enc_apply_ref_cfg (encoder, properties.num_temporal_layers)) {
-    GST_ERROR_OBJECT (self, "MPP refused the temporal-layer reference cfg for "
-        "%u layers; retrying on the next apply",
-        properties.num_temporal_layers);
-    GST_MPP_ENC_PROP_LOCK (encoder);
-    self->ref_dirty = TRUE;
-    self->prop_dirty = TRUE;
-    GST_MPP_ENC_PROP_UNLOCK (encoder);
-    return FALSE;
-  }
-
-  if (self->mpi->control (self->mpp_ctx, MPP_ENC_SET_SEI_CFG,
-          &properties.sei_mode)) {
-    GST_WARNING_OBJECT (self, "failed to set sei mode");
-    goto retry;
-  }
-
-  if (self->mpi->control (self->mpp_ctx, MPP_ENC_SET_HEADER_MODE,
-          &properties.header_mode)) {
-    GST_WARNING_OBJECT (self, "failed to set header mode");
-    goto retry;
-  }
-
   gst_mpp_enc_cfg_set_s32 (self, "rc:gop",
       properties.gop < 0 ? fps_out : properties.gop);
   gst_mpp_enc_cfg_set_u32 (self, "rc:max_reenc_times", properties.max_reenc);
@@ -1209,12 +1173,34 @@ gst_mpp_enc_apply_properties_full (GstVideoEncoder * encoder,
 
   if (self->cfg_error) {
     GST_ERROR_OBJECT (self, "refusing to apply a config MPP partly rejected");
-    return FALSE;
+    goto retry;
   }
 
   if (codec_error) {
     GST_ERROR_OBJECT (self, "refusing to apply a config the codec cannot "
         "express");
+    goto retry;
+  }
+
+  /* Validate the entire snapshot before changing live controls. Reference
+   * structure must precede SET_CFG because it determines GOP sizing. */
+  if (properties.ref_dirty
+      && !gst_mpp_enc_apply_ref_cfg (encoder, properties.num_temporal_layers)) {
+    GST_ERROR_OBJECT (self, "MPP refused the temporal-layer reference cfg for "
+        "%u layers; retrying on the next apply",
+        properties.num_temporal_layers);
+    goto retry;
+  }
+
+  if (self->mpi->control (self->mpp_ctx, MPP_ENC_SET_SEI_CFG,
+          &properties.sei_mode)) {
+    GST_WARNING_OBJECT (self, "failed to set sei mode");
+    goto retry;
+  }
+
+  if (self->mpi->control (self->mpp_ctx, MPP_ENC_SET_HEADER_MODE,
+          &properties.header_mode)) {
+    GST_WARNING_OBJECT (self, "failed to set header mode");
     goto retry;
   }
 
@@ -1237,6 +1223,9 @@ gst_mpp_enc_apply_properties_full (GstVideoEncoder * encoder,
 
 retry:
   GST_MPP_ENC_PROP_LOCK (encoder);
+  /* A restart restores only committed controls. Preserve this request and
+   * any newer setter that ran after the snapshot. */
+  self->ref_dirty |= properties.ref_dirty;
   self->prop_dirty = TRUE;
   GST_MPP_ENC_PROP_UNLOCK (encoder);
   return FALSE;
@@ -1990,7 +1979,6 @@ gst_mpp_enc_apply_pending_resolution (GstVideoEncoder * encoder)
     return TRUE;
   }
 
-  self->res_dirty = FALSE;
   input_state = self->input_state;
   rotation = self->rotation;
   prop_width = self->width;
@@ -2001,12 +1989,8 @@ gst_mpp_enc_apply_pending_resolution (GstVideoEncoder * encoder)
   /* Every queued frame was converted against the current geometry, but the
    * send path copies dimensions from the shared mpp_frame template. Finish all
    * queued and MPP-owned work before changing that template or output caps. */
-  if (!gst_mpp_enc_drain_resolution_boundary (encoder)) {
-    GST_MPP_ENC_PROP_LOCK (encoder);
-    self->res_dirty = TRUE;
-    GST_MPP_ENC_PROP_UNLOCK (encoder);
+  if (!gst_mpp_enc_drain_resolution_boundary (encoder))
     return FALSE;
-  }
 
   GST_MPP_ENC_PROP_LOCK (encoder);
   /* New geometry invalidates the automatic bitrate derived from the old one. */
@@ -2091,6 +2075,10 @@ gst_mpp_enc_apply_pending_resolution (GstVideoEncoder * encoder)
       return FALSE;
   }
 
+  GST_MPP_ENC_PROP_LOCK (encoder);
+  if (self->width == prop_width && self->height == prop_height)
+    self->res_dirty = FALSE;
+  GST_MPP_ENC_PROP_UNLOCK (encoder);
   return TRUE;
 }
 
