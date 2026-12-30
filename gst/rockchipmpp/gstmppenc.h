@@ -57,6 +57,7 @@ struct _GstMppEnc
   /* stop handling new frame when flushing */
   gint flushing;
   gint flush_generation;
+  gint admitted_generation;       /* stream lock */
   gint64 drain_deadline;
 
   /* drop frames when flushing but not draining */

@@ -42,8 +42,9 @@ Only compressed packets can reach the peer during teardown.
 ## Real pad flush [EXISTS, host regression]
 
 FLUSH_START wakes the producer before FLUSH_STOP takes the sink stream lock.
-A frame checks the pad and keeps one cancellation generation across conversion
-and the capacity wait. The output task and post-reset polling share a 100 ms
+A frame checks the pad and keeps the generation admitted by the last start
+or completed flush. Clearing the pad flag alone does not admit input or
+restart the live timer. The output task and post-reset polling share a 100 ms
 no-progress deadline. Half is reserved for output released by reset. If a
 submitted picture still has no packet at the deadline, input returns an error
 until another flush collects it or the encoder starts a new context. This does

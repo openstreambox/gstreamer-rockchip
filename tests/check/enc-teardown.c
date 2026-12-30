@@ -301,6 +301,57 @@ static void late_event(gboolean caps) {
 GST_START_TEST(test_late_caps_cannot_restart) { late_event(TRUE); } GST_END_TEST
 GST_START_TEST(test_late_flush_cannot_restart) { late_event(FALSE); } GST_END_TEST
 
+extern void mpp_mock_enc_pause_next_set_cfg(void);
+extern unsigned mpp_mock_enc_set_cfg_paused(void);
+extern void mpp_mock_enc_resume_set_cfg(void);
+
+static gpointer finish_flush(gpointer data) {
+  return GINT_TO_POINTER(gst_harness_push_event(data, gst_event_new_flush_stop(TRUE)));
+}
+
+GST_START_TEST(test_flush_during_property_apply) {
+  for (int overlap = 0; overlap <= 1; overlap++) {
+    mpp_mock_reset();
+    mpp_mock_enc_arm_reset_drain();
+    GstHarness *h = enc_test_harness("mpph264enc", INPUT_CAPS);
+    GstBus *bus = gst_bus_new();
+    gst_element_set_bus(h->element, bus);
+    g_object_set(h->element, "max-pending", 4, NULL);
+    for (guint i = 0; i < 4; i++)
+      fail_unless_equals_int(enc_test_push(h, i, 30), GST_FLOW_OK);
+    fail_unless(enc_test_wait_uint(mpp_mock_enc_queued_packets, 4));
+    g_object_set(h->element, "bitrate", 500000, NULL);
+    mpp_mock_enc_pause_next_set_cfg();
+    GThread *producer = g_thread_new("apply", push_extra, h);
+    fail_unless(enc_test_wait_uint(mpp_mock_enc_set_cfg_paused, 1));
+    gint64 start = g_get_monotonic_time();
+    fail_unless(gst_harness_push_event(h, gst_event_new_flush_start()));
+    GThread *stop = NULL;
+    if (overlap) {
+      GstPad *pad = GST_VIDEO_ENCODER_SINK_PAD(h->element);
+      stop = g_thread_new("overlap", finish_flush, h);
+      gboolean flushing;
+      do {
+        GST_OBJECT_LOCK(pad);
+        flushing = GST_PAD_IS_FLUSHING(pad);
+        GST_OBJECT_UNLOCK(pad);
+        if (flushing)
+          g_thread_yield();
+      } while (flushing && g_get_monotonic_time() - start < 200000);
+      fail_if(flushing);
+    }
+    mpp_mock_enc_resume_set_cfg();
+    GstFlowReturn flow = GPOINTER_TO_INT(g_thread_join(producer));
+    fail_unless(GPOINTER_TO_INT(stop ? g_thread_join(stop) : finish_flush(h)));
+    fail_unless(g_get_monotonic_time() - start < 3 * G_USEC_PER_SEC);
+    fail_unless_equals_int(flow, GST_FLOW_FLUSHING);
+    gst_harness_teardown(h);
+    fail_if(gst_bus_pop_filtered(bus, GST_MESSAGE_ERROR));
+    gst_object_unref(bus);
+  }
+}
+GST_END_TEST
+
 static Suite *enc_teardown_suite(void) {
   Suite *suite = suite_create("enc-teardown");
   TCase *tc = tcase_create("late-input");
@@ -315,6 +366,7 @@ static Suite *enc_teardown_suite(void) {
   tcase_add_test(tc, test_invalid_level_stays_refused);
   tcase_add_test(tc, test_late_caps_cannot_restart);
   tcase_add_test(tc, test_late_flush_cannot_restart);
+  tcase_add_test(tc, test_flush_during_property_apply);
   suite_add_tcase(suite, tc);
   return suite;
 }

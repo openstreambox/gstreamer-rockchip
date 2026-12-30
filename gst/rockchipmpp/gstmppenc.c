@@ -1635,6 +1635,7 @@ gst_mpp_enc_start (GstVideoEncoder * encoder)
   self->ref_dirty = self->num_temporal_layers >= 2;
   GST_MPP_ENC_PROP_UNLOCK (encoder);
   self->settings = gst_structure_new_empty ("mpp-settings");
+  self->admitted_generation = g_atomic_int_get (&self->flush_generation);
   self->stopping = FALSE;
   g_atomic_int_set (&self->flushing, FALSE);
   GST_MPP_ENC_SET_PENDING (encoder, 0);
@@ -1720,8 +1721,14 @@ gst_mpp_enc_stop (GstVideoEncoder * encoder)
 static gboolean
 gst_mpp_enc_flush (GstVideoEncoder * encoder)
 {
+  GstMppEnc *self = GST_MPP_ENC (encoder);
+  gint generation = g_atomic_int_get (&self->flush_generation);
+
   GST_DEBUG_OBJECT (encoder, "flushing");
-  return gst_mpp_enc_reset (encoder, FALSE, FALSE) == GST_FLOW_OK;
+  if (gst_mpp_enc_reset (encoder, FALSE, FALSE) != GST_FLOW_OK)
+    return FALSE;
+  self->admitted_generation = generation;
+  return TRUE;
 }
 
 static GstFlowReturn
@@ -2587,6 +2594,7 @@ gst_mpp_enc_loop (GstVideoEncoder * encoder)
     goto out;
 
   if (!GST_MPP_ENC_FLUSHING (encoder) &&
+      self->admitted_generation == g_atomic_int_get (&self->flush_generation) &&
       GST_MPP_ENC_PENDING (encoder) &&
       g_get_monotonic_time () - self->last_progress >= 2 * G_USEC_PER_SEC) {
     /* Reset can itself block indefinitely on a silent context. */
@@ -2647,10 +2655,11 @@ gst_mpp_enc_handle_frame (GstVideoEncoder * encoder, GstVideoCodecFrame * frame)
   GstBuffer *buffer;
   GstFlowReturn ret = GST_FLOW_OK;
 
-  gint generation = g_atomic_int_get (&self->flush_generation);
+  /* FLUSH_STOP clears the pad flag before the serialized flush callback
+   * can run. Only that callback can admit the next generation. */
+  gint generation = self->admitted_generation;
   gboolean cancelled;
 
-  /* FLUSH_START may have arrived since the pad admitted this buffer. */
   GST_OBJECT_LOCK (encoder->sinkpad);
   cancelled = GST_PAD_IS_FLUSHING (encoder->sinkpad);
   GST_OBJECT_UNLOCK (encoder->sinkpad);
