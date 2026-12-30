@@ -2053,6 +2053,14 @@ gst_mpp_enc_apply_pending_resolution (GstVideoEncoder * encoder)
   if (!gst_mpp_enc_apply_strides (encoder, hstride, vstride))
     return FALSE;
 
+  /* Commit prep and the new codec level together, before the first put.
+   * The codec also publishes matching caps and updates latency. */
+  if (self->apply_codec_properties) {
+    if (!self->apply_codec_properties (encoder))
+      return FALSE;
+    goto applied;
+  }
+
   if (self->cfg_error) {
     GST_ERROR_OBJECT (self, "refusing to apply a config MPP partly rejected");
     return FALSE;
@@ -2075,6 +2083,7 @@ gst_mpp_enc_apply_pending_resolution (GstVideoEncoder * encoder)
       return FALSE;
   }
 
+applied:
   GST_MPP_ENC_PROP_LOCK (encoder);
   if (self->width == prop_width && self->height == prop_height)
     self->res_dirty = FALSE;
