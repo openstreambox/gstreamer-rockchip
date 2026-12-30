@@ -1,5 +1,14 @@
 # Encoder runtime contract
 
+## Replacement encoder context [EXISTS, host regression]
+
+The restart path reads defaults from the new context and writes the last
+accepted configuration again. MPP consumes change flags, so reusing the old
+object alone lost settings. Pending property updates stay pending. A failed
+replacement produces one encode error. The task, flush and stop no longer
+call the lost context. `enc-restart` checks the first accepted H.264 and H.265
+picture, failed creation on send and poll, and refused reference restoration.
+
 ## Silent live encoder [EXISTS, host regression]
 
 While work is pending the output loop reports one encode error after two
@@ -346,7 +355,7 @@ unparseable line each disable the bridge with one log line and leave encoding
 untouched. An instance the bridge created is removed again on any of those
 paths and on element stop. The bridge is an observer and is never load-bearing.
 
-**What it drives.** Nothing in `gst_mpp_enc_restart_context()` changed. On
+**What it drives.** On
 crossing the threshold the bridge calls the unchanged
 `gst_mpp_enc_handle_runtime_error()` with `MPP_ERR_VPUHW` — libmpp's own "VPU
 hardware error", which is what `mpp_task_error` reports and is neither of the
