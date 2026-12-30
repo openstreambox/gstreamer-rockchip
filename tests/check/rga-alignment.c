@@ -161,11 +161,12 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
   fail_unless (gst_video_info_set_format (&dst_info, GST_VIDEO_FORMAT_NV12,
           16, 16));
   g_unsetenv ("GST_MPP_NO_RGA");
+  default_backend = backend;
   gst_mpp_init_debug_category ();
   gst_debug_set_threshold_for_name ("mpp", GST_LEVEL_WARNING);
   gst_debug_add_log_function (capture_warning, &warnings, NULL);
-  fail_unless_equals_int (gst_mpp_rga_convert_with_backend (aligned, &src_info,
-          output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL, backend),
+  fail_unless_equals_int (gst_mpp_rga_convert (aligned, &src_info,
+          output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL),
       GST_MPP_RGA_SUCCESS);
   aligned_warnings = warnings.alignment;
   fail_unless_equals_int (fake.blits, 1);
@@ -173,8 +174,8 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
   fake.blits = 0;
 
   {
-    GstMppRgaResult result = gst_mpp_rga_convert_with_backend (dma, &src_info,
-        output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL, backend);
+    GstMppRgaResult result = gst_mpp_rga_convert (dma, &src_info,
+        output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL);
 
     conversions_ok &= result == GST_MPP_RGA_SUCCESS;
     requests_ok &= fake.blits == 1;
@@ -186,9 +187,8 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
   fake.blits = 0;
 
   for (i = 0; i < 10; i++) {
-    GstMppRgaResult result = gst_mpp_rga_convert_with_backend (unaligned,
-        &src_info, output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL,
-        backend);
+    GstMppRgaResult result = gst_mpp_rga_convert (unaligned, &src_info,
+        output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL);
 
     conversions_ok &= result == GST_MPP_RGA_SUCCESS;
     requests_ok &= fake.blits == i + 1;

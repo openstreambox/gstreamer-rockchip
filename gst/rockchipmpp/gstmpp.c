@@ -275,10 +275,9 @@ gst_mpp_rga_get_rotation (gint rotation)
 }
 
 GstMppRgaResult
-gst_mpp_rga_convert_with_backend (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
+gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
     GstMemory * out_mem, GstVideoInfo * dst_vinfo, gint rotation,
-    GstMppRgaOperation operation, GstMppConversionStats * stats,
-    GstMppRgaBackend * backend)
+    GstMppRgaOperation operation, GstMppConversionStats * stats)
 {
   GstMapInfo mapinfo = { 0, };
   GstMppRgaResult ret;
@@ -338,9 +337,7 @@ gst_mpp_rga_convert_with_backend (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
       }
     }
 
-    if (!backend)
-      backend = gst_mpp_rga_backend_get_default ();
-    ret = gst_mpp_rga_backend_blit (backend,
+    ret = gst_mpp_rga_backend_blit (gst_mpp_rga_backend_get_default (),
         operation, src_format, dst_format, &src_info, &dst_info);
     if (ret == GST_MPP_RGA_SUCCESS)
       gst_mpp_rga_count_csc_fallback (&color, stats);
@@ -349,15 +346,6 @@ gst_mpp_rga_convert_with_backend (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
   if (mapped)
     gst_buffer_unmap (inbuf, &mapinfo);
   return ret;
-}
-
-GstMppRgaResult
-gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
-    GstMemory * out_mem, GstVideoInfo * dst_vinfo, gint rotation,
-    GstMppRgaOperation operation, GstMppConversionStats * stats)
-{
-  return gst_mpp_rga_convert_with_backend (inbuf, src_vinfo, out_mem, dst_vinfo,
-      rotation, operation, stats, NULL);
 }
 
 GstMppRgaResult
