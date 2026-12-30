@@ -2424,6 +2424,34 @@ change_format_thread (gpointer data)
 }
 
 static void
+check_combined_drain_deadline (void)
+{
+  GstHarness *h = start_decoder (FALSE);
+  DecoderFinishCall call = { .h = h };
+  GThread *thread;
+  gint64 start, elapsed;
+
+  g_assert_cmpint (gst_harness_push (h, make_input_buffer (0)), ==, GST_FLOW_OK);
+  g_assert_true (wait_for_accounted_outputs (1));
+  mpp_mock_dec_swallow_eos (TRUE);
+  mpp_mock_dec_set_put_result (0, MPP_ERR_BUFFER_FULL);
+  start = g_get_monotonic_time ();
+  thread = g_thread_new ("combined-drain", finish_decoder_thread, &call);
+  wait_for_put (1);
+  g_assert_false (completed (&call, 1500 * 1000));
+  mpp_mock_dec_set_put_result (0, MPP_OK);
+  g_assert_true (completed (&call, 3 * G_USEC_PER_SEC));
+  elapsed = g_get_monotonic_time () - start;
+  g_thread_join (thread);
+  g_print ("combined drain: %" G_GINT64_FORMAT " us\n", elapsed);
+  g_assert_cmpuint (mpp_mock_dec_accepted_eos (), ==, 1);
+  g_assert_cmpint (call.result, ==, GST_FLOW_ERROR);
+  g_assert_cmpint (elapsed, >=, 2 * G_USEC_PER_SEC);
+  g_assert_cmpint (elapsed, <, 3 * G_USEC_PER_SEC);
+  stop_decoder (h);
+}
+
+static void
 check_slow_format_drain (void)
 {
   GstHarness *h = start_decoder (FALSE);
@@ -2551,6 +2579,7 @@ main (int argc, char **argv)
   check_failed_format_drain (FALSE);
   check_failed_format_drain (TRUE);
   check_slow_format_drain ();
+  check_combined_drain_deadline ();
   test_missing_range_comes_from_the_decoded_frame ();
   test_range_switch_keeps_the_held_picture_label ();
   test_refused_picture_at_range_switch_is_released ();
