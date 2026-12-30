@@ -399,6 +399,13 @@ test_harness_new (FakeRga * fake, gboolean with_secondary)
 static void
 test_harness_clear (TestHarness * test)
 {
+  GstBus *bus = gst_element_get_bus (test->output->element);
+
+  /* Teardown messages on a standalone bus can retain the compositor. */
+  if (bus) {
+    gst_bus_set_flushing (bus, TRUE);
+    gst_object_unref (bus);
+  }
   if (test->secondary)
     gst_harness_teardown (test->secondary);
   gst_harness_teardown (test->primary);
@@ -1216,6 +1223,7 @@ assert_input_allocation (TestHarness * test, const gchar * pad_name,
   gst_buffer_pool_config_get_allocator (config, &allocator, &params);
   fail_unless (allocator == test->allocator);
   gst_structure_free (config);
+  gst_object_unref (pool);
 
   gst_query_unref (query);
   gst_caps_unref (caps);
