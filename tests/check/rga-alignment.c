@@ -168,6 +168,8 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
           output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL, backend),
       GST_MPP_RGA_SUCCESS);
   aligned_warnings = warnings.alignment;
+  fail_unless_equals_int (fake.blits, 1);
+  fail_unless (check_system_request (&fake, aligned_address));
   fake.blits = 0;
 
   {
@@ -227,11 +229,15 @@ GST_START_TEST (test_disabled_rga_does_not_acquire_default_backend)
   GstVideoInfo src_info, dst_info;
   gpointer address;
   GstBuffer *input = new_system_buffer (0, &address);
+  gpointer unaligned_address;
+  GstBuffer *unaligned = new_system_buffer (8, &unaligned_address);
+  AlignmentWarnings warnings = { 0, };
   GstMemory *output = new_dma_memory (1024);
-  GstMppRgaResult result;
+  GstMppRgaResult result, unaligned_result;
   guint lookups;
 
   fail_unless_equals_int ((guintptr) address & 15, 0);
+  fail_unless_equals_int ((guintptr) unaligned_address & 15, 8);
   fail_unless (gst_video_info_set_format (&src_info, GST_VIDEO_FORMAT_NV12,
           16, 16));
   fail_unless (gst_video_info_set_format (&dst_info, GST_VIDEO_FORMAT_NV12,
@@ -241,15 +247,23 @@ GST_START_TEST (test_disabled_rga_does_not_acquire_default_backend)
   default_backend = backend;
   default_backend_lookups = 0;
 
+  gst_debug_set_threshold_for_name ("mpp", GST_LEVEL_WARNING);
+  gst_debug_add_log_function (capture_warning, &warnings, NULL);
   result = gst_mpp_rga_convert (input, &src_info, output, &dst_info, 0,
       GST_MPP_RGA_OP_ENCODE_CONVERT, NULL);
+  unaligned_result = gst_mpp_rga_convert (unaligned, &src_info, output,
+      &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL);
+  gst_debug_remove_log_function (capture_warning);
   lookups = default_backend_lookups;
   gst_memory_unref (output);
   gst_buffer_unref (input);
+  gst_buffer_unref (unaligned);
   gst_mpp_rga_backend_free (backend);
   fail_unless_equals_int (result, GST_MPP_RGA_UNAVAILABLE);
+  fail_unless_equals_int (unaligned_result, GST_MPP_RGA_UNAVAILABLE);
   fail_unless (lookups == 0,
       "disabled RGA must not acquire the default backend");
+  fail_unless_equals_int (warnings.alignment, 0);
 }
 GST_END_TEST;
 

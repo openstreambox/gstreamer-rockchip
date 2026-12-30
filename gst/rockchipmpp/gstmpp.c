@@ -316,16 +316,6 @@ gst_mpp_rga_convert_with_backend (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
       return GST_MPP_RGA_LAYOUT_REJECTED;
     mapped = TRUE;
     src_info.virAddr = mapinfo.data;
-    if (((guintptr) mapinfo.data & (GST_MPP_ALIGNMENT - 1)) != 0) {
-      static gsize warned;
-
-      /* RGA can misread system-memory addresses without 16-byte alignment. */
-      if (g_once_init_enter (&warned)) {
-        GST_WARNING ("system-memory address offset %u may be misread by RGA",
-            (guint) ((guintptr) mapinfo.data & (GST_MPP_ALIGNMENT - 1)));
-        g_once_init_leave (&warned, 1);
-      }
-    }
   }
 
   dst_info.fd = gst_dmabuf_memory_get_fd (out_mem);
@@ -337,6 +327,17 @@ gst_mpp_rga_convert_with_backend (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
   if (!gst_mpp_use_rga ())
     ret = GST_MPP_RGA_UNAVAILABLE;
   else {
+    if (mapped && ((guintptr) mapinfo.data & (GST_MPP_ALIGNMENT - 1)) != 0) {
+      static gsize warned;
+
+      /* RGA can misread system-memory addresses without 16-byte alignment. */
+      if (g_once_init_enter (&warned)) {
+        GST_WARNING ("system-memory address offset %u may be misread by RGA",
+            (guint) ((guintptr) mapinfo.data & (GST_MPP_ALIGNMENT - 1)));
+        g_once_init_leave (&warned, 1);
+      }
+    }
+
     if (!backend)
       backend = gst_mpp_rga_backend_get_default ();
     ret = gst_mpp_rga_backend_blit (backend,
