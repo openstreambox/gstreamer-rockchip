@@ -1716,12 +1716,13 @@ gst_mpp_enc_flush (GstVideoEncoder * encoder)
 {
   GstMppEnc *self = GST_MPP_ENC (encoder);
   gint generation = g_atomic_int_get (&self->flush_generation);
+  GstFlowReturn result;
 
   GST_DEBUG_OBJECT (encoder, "flushing");
-  if (gst_mpp_enc_reset (encoder, FALSE, FALSE) != GST_FLOW_OK)
-    return FALSE;
+  result = gst_mpp_enc_reset (encoder, FALSE, FALSE);
+  /* A poll error ends this flush too. task_ret guards unfinished pictures. */
   self->admitted_generation = generation;
-  return TRUE;
+  return result == GST_FLOW_OK;
 }
 
 static GstFlowReturn

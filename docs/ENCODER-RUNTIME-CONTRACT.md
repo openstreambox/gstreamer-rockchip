@@ -51,7 +51,9 @@ restart the live timer. The output task and post-reset polling share a 100 ms
 no-progress deadline. Half is reserved for output released by reset. If a
 submitted picture still has no packet at the deadline, input returns an error
 until another flush collects it or the encoder starts a new context. This does
-not bound a blocking vendor call. `enc-teardown` exercises two flush cycles.
+not bound a blocking vendor call. A poll error still fails the flush callback,
+but if no picture remains outstanding the next segment can accept input.
+`enc-stall` checks both outcomes. `enc-teardown` exercises two flush cycles.
 
 ## EOS drain admission [EXISTS — host regression]
 
