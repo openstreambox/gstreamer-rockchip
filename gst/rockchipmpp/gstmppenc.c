@@ -1119,7 +1119,7 @@ gst_mpp_enc_apply_properties_full (GstVideoEncoder * encoder,
     guint min_ratio = properties.rc_mode == MPP_ENC_RC_MODE_CBR ? 15 : 1;
 
     /* MPP 1.1.0 restores all three rates if the peak exceeds its limit. */
-    if (!properties.bps_max && properties.bps <= (guint) max_peak)
+    if (properties.bps <= (guint) max_peak)
       peak = MIN (peak, max_peak);
 
     gst_mpp_enc_cfg_set_s32 (self, "rc:bps_target", properties.bps);
