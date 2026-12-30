@@ -78,6 +78,8 @@ G_BEGIN_DECLS;
 #define GST_MPP_ALIGNMENT 16
 #define GST_MPP_ALIGN(v) GST_ROUND_UP_N (v, GST_MPP_ALIGNMENT)
 
+void gst_mpp_init_debug_category (void);
+
 #ifdef HAVE_RGA
 #define GST_RGA_FORMATS \
     "NV12, NV21, I420, YV12, NV16, NV61, " \
@@ -96,6 +98,10 @@ MppFrameFormat gst_mpp_gst_format_to_mpp_format (GstVideoFormat format);
 GstMppRgaResult gst_mpp_rga_convert (GstBuffer * inbuf,
     GstVideoInfo * src_vinfo, GstMemory * out_mem, GstVideoInfo * dst_vinfo,
     gint rotation, GstMppRgaOperation operation, GstMppConversionStats * stats);
+GstMppRgaResult gst_mpp_rga_convert_with_backend (GstBuffer * inbuf,
+    GstVideoInfo * src_vinfo, GstMemory * out_mem, GstVideoInfo * dst_vinfo,
+    gint rotation, GstMppRgaOperation operation, GstMppConversionStats * stats,
+    GstMppRgaBackend * backend);
 
 GstMppRgaResult gst_mpp_rga_convert_from_mpp_frame (MppFrame * mframe,
     GstMemory * out_mem, GstVideoInfo * dst_vinfo, gint rotation,

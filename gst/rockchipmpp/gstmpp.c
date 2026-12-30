@@ -39,6 +39,17 @@
 GST_DEBUG_CATEGORY_STATIC (mpp_debug);
 #define GST_CAT_DEFAULT mpp_debug
 
+void
+gst_mpp_init_debug_category (void)
+{
+  static gsize initialized;
+
+  if (g_once_init_enter (&initialized)) {
+    GST_DEBUG_CATEGORY_INIT (GST_CAT_DEFAULT, "mpp", 0, "MPP");
+    g_once_init_leave (&initialized, 1);
+  }
+}
+
 struct gst_mpp_format
 {
   GstVideoFormat gst_format;
@@ -264,9 +275,10 @@ gst_mpp_rga_get_rotation (gint rotation)
 }
 
 GstMppRgaResult
-gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
+gst_mpp_rga_convert_with_backend (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
     GstMemory * out_mem, GstVideoInfo * dst_vinfo, gint rotation,
-    GstMppRgaOperation operation, GstMppConversionStats * stats)
+    GstMppRgaOperation operation, GstMppConversionStats * stats,
+    GstMppRgaBackend * backend)
 {
   GstMapInfo mapinfo = { 0, };
   GstMppRgaResult ret;
@@ -304,6 +316,16 @@ gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
       return GST_MPP_RGA_LAYOUT_REJECTED;
     mapped = TRUE;
     src_info.virAddr = mapinfo.data;
+    if (((guintptr) mapinfo.data & (GST_MPP_ALIGNMENT - 1)) != 0) {
+      static gsize warned;
+
+      /* RGA can misread system-memory addresses without 16-byte alignment. */
+      if (g_once_init_enter (&warned)) {
+        GST_WARNING ("system-memory address offset %u may be misread by RGA",
+            (guint) ((guintptr) mapinfo.data & (GST_MPP_ALIGNMENT - 1)));
+        g_once_init_leave (&warned, 1);
+      }
+    }
   }
 
   dst_info.fd = gst_dmabuf_memory_get_fd (out_mem);
@@ -315,7 +337,7 @@ gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
   if (!gst_mpp_use_rga ())
     ret = GST_MPP_RGA_UNAVAILABLE;
   else {
-    ret = gst_mpp_rga_backend_blit (gst_mpp_rga_backend_get_default (),
+    ret = gst_mpp_rga_backend_blit (backend,
         operation, src_format, dst_format, &src_info, &dst_info);
     if (ret == GST_MPP_RGA_SUCCESS)
       gst_mpp_rga_count_csc_fallback (&color, stats);
@@ -324,6 +346,15 @@ gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
   if (mapped)
     gst_buffer_unmap (inbuf, &mapinfo);
   return ret;
+}
+
+GstMppRgaResult
+gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
+    GstMemory * out_mem, GstVideoInfo * dst_vinfo, gint rotation,
+    GstMppRgaOperation operation, GstMppConversionStats * stats)
+{
+  return gst_mpp_rga_convert_with_backend (inbuf, src_vinfo, out_mem, dst_vinfo,
+      rotation, operation, stats, gst_mpp_rga_backend_get_default ());
 }
 
 GstMppRgaResult
@@ -550,7 +581,7 @@ gst_mpp_get_pixel_stride (GstVideoInfo * info)
 static gboolean
 plugin_init (GstPlugin * plugin)
 {
-  GST_DEBUG_CATEGORY_INIT (GST_CAT_DEFAULT, "mpp", 0, "MPP");
+  gst_mpp_init_debug_category ();
 
   gst_mpp_h264_enc_register (plugin, GST_RANK_PRIMARY + 1);
   gst_mpp_h265_enc_register (plugin, GST_RANK_PRIMARY + 1);
