@@ -3,6 +3,61 @@
 # shell contracts, whose external gst-inspect is not sanitizer-linked.
 set -euo pipefail
 
+# Each fork with live workers can spend a second in TSan finalization.
+# Keep that window and Check isolation, but bound two serial groups separately.
+run_tsan_harness() {
+  local limit=$1 inventory group selected log executed
+  shift
+  local -a run=(timeout --kill-after=5 "$limit" "$@")
+  "${run[@]}" --list-tests > harness.list
+  inventory=$(jq -Rse '
+    split("\n") |
+    if .[-4] != "Running suite(s): rockchipmpp" or
+       .[-3] != "100%: Checks: 0, Failures: 0, Errors: 0" or
+       (.[-2] | test("^Check suite mpp_gstharness ran in [0-9]+[.][0-9]+s \\(tests failed: 0\\)$") | not) or
+       .[-1] != ""
+    then error("incomplete GstCheck listing") else .[:-4] end |
+    if length < 44 or length != (unique | length) or
+       any(.[]; test("^Test: test_[A-Za-z0-9_]+$") | not)
+    then error("missing, duplicate or malformed GstHarness cases")
+    else map(ltrimstr("Test: ")) end
+  ' harness.list) || exit 1
+
+  for group in 1 2; do
+    selected=$(jq -er --argjson group "$group" '
+      (if $group == 1 then .[:24] else .[24:] end) | join(",")
+    ' <<< "$inventory")
+    log="$PWD/harness-$group.log"
+    [[ ! -e $log ]] || { echo "Stale Check log: $log" >&2; exit 1; }
+    echo "== TSan GstHarness group $group =="
+    GST_CHECKS="$selected" CK_LOG_FILE_NAME="$log" "${run[@]}"
+    # Check writes one line per executed case. Compare in registration order,
+    # including multiplicity, rather than trusting just its exit or count.
+    executed=$(jq -Rse --arg selected "$selected" '
+      ($selected | split(",")) as $expected |
+      split("\n") |
+      (.[1:-3] | map(
+        if test("^(?:[^:]+/)?mpp_gstharness[.]c:[0-9]+:P:caps:test_[A-Za-z0-9_]+:0: Passed$")
+        then split(":")[4] else null end
+      )) as $actual |
+      select(.[0] == "Running suite rockchipmpp" and
+        .[-3:] == ["Results for all suites run:",
+          "100%: Checks: \($expected | length), Failures: 0, Errors: 0", ""] and
+        $actual == $expected) | $actual
+    ' "$log") || {
+      echo "Missing or unexpected GstHarness results in group $group" >&2
+      exit 1
+    }
+    printf '%s\n' "$executed" >> harness.executed
+    cat "$log"
+  done
+  jq -se --argjson inventory "$inventory" 'length == 2 and add == $inventory' \
+    harness.executed > /dev/null || { echo 'Incomplete GstHarness coverage' >&2; exit 1; }
+}
+
+# The focused regression sources the same scheduler without building plugins.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
+
 case "${1:-}" in
   asan)
     sanitize=address,undefined
@@ -59,10 +114,11 @@ if [[ $1 == tsan ]]; then
   bash "$workspace/ci/tsan-glib.test.sh" "$glib" "$version"
 fi
 
-jq -ce '
+jq -ce --arg mode "$1" '
   map(select(.name != "rockchipmpp plugin registration and properties" and
              .name != "rockchiprga d5 exact quality limits")) |
   if length < 15 or (unique_by(.name) | length) != length or
+     ($mode == "tsan" and (map(select(.name == "rockchipmpp GstHarness factories and caps")) | length) != 1) or
      any(.[]; (.cmd[0] | startswith(env.PWD + "/") | not))
   then error("missing or unexpected C test command") else .[] end
 ' meson-info/intro-tests.json > c-tests.jsonl
@@ -82,5 +138,9 @@ while IFS= read -r test; do
   mapfile -d '' -t cmd < command.args
   mapfile -d '' -t vars < test.env
   export GST_REGISTRY_1_0="$build/${cmd[0]##*/}.registry"
-  timeout --kill-after=5 "$limit" env "${vars[@]}" "${cmd[@]}" < /dev/null
+  if [[ $1 == tsan && $name == 'rockchipmpp GstHarness factories and caps' ]]; then
+    run_tsan_harness "$limit" env "${vars[@]}" "${cmd[@]}" < /dev/null
+  else
+    timeout --kill-after=5 "$limit" env "${vars[@]}" "${cmd[@]}" < /dev/null
+  fi
 done < c-tests.jsonl

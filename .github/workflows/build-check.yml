@@ -326,7 +326,8 @@ jobs:
         run: |
           shellcheck ci/sanitize.sh
           if [[ "$GITHUB_JOB" == tsan ]]; then
-            shellcheck ci/tsan-glib.test.sh
+            shellcheck ci/tsan-glib.test.sh ci/tsan-harness.test.sh
+            bash ci/tsan-harness.test.sh
           fi
           CC="ccache gcc" bash ci/sanitize.sh "$GITHUB_JOB"
       - uses: actions/cache/save@v6
