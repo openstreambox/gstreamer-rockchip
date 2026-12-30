@@ -31,8 +31,9 @@ after MPP accepts it. `enc-dmabuf` checks both strides on each submission.
 ## Refused encoder settings [EXISTS, host regression]
 
 A refused property update finishes the picture without output and returns
-`NOT_NEGOTIATED`. Its timestamp cannot move to the next packet. Codec validation
-and SET_CFG failures keep the update pending, even without another setter.
+`NOT_NEGOTIATED`. Its timestamp cannot move to the next packet. Codec validation,
+SEI, header and SET_CFG failures keep the update pending without another setter.
+Output flags use the accepted header mode, not a pending request.
 
 ## Cancelled input [EXISTS, host regression]
 

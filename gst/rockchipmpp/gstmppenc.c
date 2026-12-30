@@ -1108,12 +1108,16 @@ gst_mpp_enc_apply_properties_full (GstVideoEncoder * encoder,
   }
 
   if (self->mpi->control (self->mpp_ctx, MPP_ENC_SET_SEI_CFG,
-          &properties.sei_mode))
+          &properties.sei_mode)) {
     GST_WARNING_OBJECT (self, "failed to set sei mode");
+    goto retry;
+  }
 
   if (self->mpi->control (self->mpp_ctx, MPP_ENC_SET_HEADER_MODE,
-          &properties.header_mode))
+          &properties.header_mode)) {
     GST_WARNING_OBJECT (self, "failed to set header mode");
+    goto retry;
+  }
 
   gst_mpp_enc_cfg_set_s32 (self, "rc:gop",
       properties.gop < 0 ? fps_out : properties.gop);
@@ -2438,12 +2442,10 @@ gst_mpp_enc_poll_packet_locked (GstVideoEncoder * encoder)
   RK_S32 output_intra;
   gint pkt_size;
   gboolean zero_copy_pkt;
-  MppEncHeaderMode header_mode;
   MPP_RET ret;
 
   GST_MPP_ENC_PROP_LOCK (encoder);
   zero_copy_pkt = self->zero_copy_pkt;
-  header_mode = self->header_mode;
   GST_MPP_ENC_PROP_UNLOCK (encoder);
 
   mpkt = NULL;
@@ -2523,7 +2525,7 @@ gst_mpp_enc_poll_packet_locked (GstVideoEncoder * encoder)
   else
     GST_VIDEO_CODEC_FRAME_UNSET_SYNC_POINT (frame);
 
-  if (output_intra && header_mode == MPP_ENC_HEADER_MODE_EACH_IDR)
+  if (output_intra && self->applied_header == MPP_ENC_HEADER_MODE_EACH_IDR)
     GST_BUFFER_FLAG_SET (frame->output_buffer, GST_BUFFER_FLAG_HEADER);
 
   /* MPP's IP-only encoder has no reorder queue: presentation and decode order
