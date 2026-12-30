@@ -113,9 +113,15 @@ if rga_dep.found()
     c_args : [gst_rockchip_args, '-Wextra'],
     include_directories : configinc,
     dependencies : [gstbase_dep, gstvideo_dep, gstallocators_dep, gstpbutils_dep,
-                    gstcheck_dep, mpp_dep, rga_dep])
+                    gstcheck_dep, mpp_dep, rga_dep],
+    link_args : ['-Wl,--wrap=gst_mpp_rga_backend_get_default'])
 
   test('rockchipmpp RGA input alignment', rga_alignment,
+    workdir : meson.project_build_root(),
+    is_parallel : false)
+
+  test('rockchipmpp disabled RGA does not acquire backend', rga_alignment,
+    env : ['RGA_ALIGNMENT_DISABLED=1'],
     workdir : meson.project_build_root(),
     is_parallel : false)
 endif

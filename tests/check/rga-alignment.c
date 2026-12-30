@@ -26,6 +26,22 @@ typedef struct
   rga_info_t source;
 } FakeRga;
 
+typedef struct
+{
+  guint alignment;
+  guint offset8;
+} AlignmentWarnings;
+
+static GstMppRgaBackend *default_backend;
+static guint default_backend_lookups;
+
+GstMppRgaBackend *
+__wrap_gst_mpp_rga_backend_get_default (void)
+{
+  default_backend_lookups++;
+  return default_backend;
+}
+
 static gboolean
 fake_probe (gpointer data, GstMppRgaDriverVersion * version, gint * error)
 {
@@ -61,7 +77,7 @@ capture_warning (GstDebugCategory * category, GstDebugLevel level,
     const gchar * file, const gchar * function, gint line, GObject * object,
     GstDebugMessage * message, gpointer data)
 {
-  guint *warnings = data;
+  AlignmentWarnings *warnings = data;
   const gchar *text = gst_debug_message_get (message);
 
   (void) category;
@@ -69,9 +85,11 @@ capture_warning (GstDebugCategory * category, GstDebugLevel level,
   (void) function;
   (void) line;
   (void) object;
-  if (level == GST_LEVEL_WARNING && text &&
-      strstr (text, "address offset 8"))
-    (*warnings)++;
+  if (level == GST_LEVEL_WARNING && text && strstr (text, "address offset")) {
+    warnings->alignment++;
+    if (strstr (text, "address offset 8"))
+      warnings->offset8++;
+  }
 }
 
 static GstBuffer *
@@ -131,7 +149,8 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
   GstBuffer *dma = gst_buffer_new ();
   GstMemory *dma_memory = new_dma_memory (1024);
   GstMemory *output = new_dma_memory (1024);
-  guint warnings = 0;
+  AlignmentWarnings warnings = { 0, };
+  guint aligned_warnings, dma_warnings;
   guint i;
 
   fail_unless_equals_int ((guintptr) unaligned_address & 15, 8);
@@ -143,12 +162,26 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
           16, 16));
   g_unsetenv ("GST_MPP_NO_RGA");
   gst_mpp_init_debug_category ();
+  gst_debug_set_threshold_for_name ("mpp", GST_LEVEL_WARNING);
+  gst_debug_add_log_function (capture_warning, &warnings, NULL);
   fail_unless_equals_int (gst_mpp_rga_convert_with_backend (aligned, &src_info,
           output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL, backend),
       GST_MPP_RGA_SUCCESS);
+  aligned_warnings = warnings.alignment;
   fake.blits = 0;
-  gst_debug_set_threshold_for_name ("mpp", GST_LEVEL_WARNING);
-  gst_debug_add_log_function (capture_warning, &warnings, NULL);
+
+  {
+    GstMppRgaResult result = gst_mpp_rga_convert_with_backend (dma, &src_info,
+        output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL, backend);
+
+    conversions_ok &= result == GST_MPP_RGA_SUCCESS;
+    requests_ok &= fake.blits == 1;
+    if (result == GST_MPP_RGA_SUCCESS && fake.blits == 1)
+      requests_ok &= fake.source.fd == gst_dmabuf_memory_get_fd (dma_memory) &&
+          fake.source.virAddr == NULL;
+  }
+  dma_warnings = warnings.alignment;
+  fake.blits = 0;
 
   for (i = 0; i < 10; i++) {
     GstMppRgaResult result = gst_mpp_rga_convert_with_backend (unaligned,
@@ -167,28 +200,6 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
     }
   }
 
-  {
-    GstMppRgaResult result = gst_mpp_rga_convert_with_backend (aligned,
-        &src_info, output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL,
-        backend);
-
-    conversions_ok &= result == GST_MPP_RGA_SUCCESS;
-    requests_ok &= fake.blits == 11;
-    if (result == GST_MPP_RGA_SUCCESS && fake.blits == 11)
-      requests_ok &= check_system_request (&fake, aligned_address);
-  }
-
-  {
-    GstMppRgaResult result = gst_mpp_rga_convert_with_backend (dma, &src_info,
-        output, &dst_info, 0, GST_MPP_RGA_OP_ENCODE_CONVERT, NULL, backend);
-
-    conversions_ok &= result == GST_MPP_RGA_SUCCESS;
-    requests_ok &= fake.blits == 12;
-    if (result == GST_MPP_RGA_SUCCESS && fake.blits == 12)
-      requests_ok &= fake.source.fd == gst_dmabuf_memory_get_fd (dma_memory) &&
-          fake.source.virAddr == NULL;
-  }
-
   gst_debug_remove_log_function (capture_warning);
   gst_memory_unref (output);
   gst_buffer_unref (unaligned);
@@ -197,7 +208,48 @@ GST_START_TEST (test_system_memory_alignment_warning_preserves_conversion)
   gst_mpp_rga_backend_free (backend);
   fail_unless (conversions_ok, "RGA refused an input picture");
   fail_unless (requests_ok, "backend request differed from the input memory");
-  fail_unless_equals_int (warnings, 1);
+  fail_unless (aligned_warnings == 0 && dma_warnings == 0,
+      "aligned warnings=%u DMA warnings=%u", aligned_warnings, dma_warnings);
+  fail_unless_equals_int (warnings.alignment, 1);
+  fail_unless_equals_int (warnings.offset8, 1);
+}
+GST_END_TEST;
+
+GST_START_TEST (test_disabled_rga_does_not_acquire_default_backend)
+{
+  GstMppRgaBackendOps ops = {
+    .probe = fake_probe,
+    .init = fake_init,
+    .blit = fake_blit,
+  };
+  FakeRga fake = { 0 };
+  GstMppRgaBackend *backend = gst_mpp_rga_backend_new (&ops, &fake);
+  GstVideoInfo src_info, dst_info;
+  gpointer address;
+  GstBuffer *input = new_system_buffer (0, &address);
+  GstMemory *output = new_dma_memory (1024);
+  GstMppRgaResult result;
+  guint lookups;
+
+  fail_unless_equals_int ((guintptr) address & 15, 0);
+  fail_unless (gst_video_info_set_format (&src_info, GST_VIDEO_FORMAT_NV12,
+          16, 16));
+  fail_unless (gst_video_info_set_format (&dst_info, GST_VIDEO_FORMAT_NV12,
+          16, 16));
+  gst_mpp_init_debug_category ();
+  g_setenv ("GST_MPP_NO_RGA", "1", TRUE);
+  default_backend = backend;
+  default_backend_lookups = 0;
+
+  result = gst_mpp_rga_convert (input, &src_info, output, &dst_info, 0,
+      GST_MPP_RGA_OP_ENCODE_CONVERT, NULL);
+  lookups = default_backend_lookups;
+  gst_memory_unref (output);
+  gst_buffer_unref (input);
+  gst_mpp_rga_backend_free (backend);
+  fail_unless_equals_int (result, GST_MPP_RGA_UNAVAILABLE);
+  fail_unless (lookups == 0,
+      "disabled RGA must not acquire the default backend");
 }
 GST_END_TEST;
 
@@ -208,11 +260,16 @@ main (int argc, char **argv)
   TCase *test_case = tcase_create ("alignment");
   SRunner *runner;
   int failed;
+  gboolean disabled_test;
 
   gst_check_init (&argc, &argv);
   suite_add_tcase (suite, test_case);
-  tcase_add_test (test_case,
-      test_system_memory_alignment_warning_preserves_conversion);
+  disabled_test = g_getenv ("RGA_ALIGNMENT_DISABLED") != NULL;
+  if (disabled_test)
+    tcase_add_test (test_case, test_disabled_rga_does_not_acquire_default_backend);
+  else
+    tcase_add_test (test_case,
+        test_system_memory_alignment_warning_preserves_conversion);
   runner = srunner_create (suite);
   srunner_run_all (runner, CK_NORMAL);
   failed = srunner_ntests_failed (runner);

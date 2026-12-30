@@ -337,6 +337,8 @@ gst_mpp_rga_convert_with_backend (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
   if (!gst_mpp_use_rga ())
     ret = GST_MPP_RGA_UNAVAILABLE;
   else {
+    if (!backend)
+      backend = gst_mpp_rga_backend_get_default ();
     ret = gst_mpp_rga_backend_blit (backend,
         operation, src_format, dst_format, &src_info, &dst_info);
     if (ret == GST_MPP_RGA_SUCCESS)
@@ -354,7 +356,7 @@ gst_mpp_rga_convert (GstBuffer * inbuf, GstVideoInfo * src_vinfo,
     GstMppRgaOperation operation, GstMppConversionStats * stats)
 {
   return gst_mpp_rga_convert_with_backend (inbuf, src_vinfo, out_mem, dst_vinfo,
-      rotation, operation, stats, gst_mpp_rga_backend_get_default ());
+      rotation, operation, stats, NULL);
 }
 
 GstMppRgaResult
