@@ -49,6 +49,36 @@ GST_START_TEST(test_mpp_rates_preserve_caps_across_live_bitrate_changes) {
 }
 GST_END_TEST
 
+GST_START_TEST(test_100_mbps_peak_fits_mpp_at_start_and_after_live_change) {
+  static const struct {
+    guint target, peak, cbr_min, vbr_min;
+  } rates[] = {
+      {100000000, 104857599, 93750000, 6250000},
+      {98000000, 104125000, 91875000, 6125000},
+      {100000000, 104857599, 93750000, 6250000},
+  };
+  const gint modes[] = {MPP_ENC_RC_MODE_CBR, MPP_ENC_RC_MODE_VBR};
+  for (guint m = 0; m < G_N_ELEMENTS(modes); m++) {
+    mpp_mock_reset();
+    GstHarness *h = gst_harness_new("mpph264enc");
+    fail_unless(h != NULL);
+    g_object_set(h->element, "bitrate", rates[0].target, "rc-mode", modes[m],
+                 "zero-copy-pkt", FALSE, NULL);
+    gst_harness_set_src_caps_str(h, RAW_CAPS "60000/1001");
+    gst_harness_set_drop_buffers(h, TRUE);
+    gst_harness_play(h);
+    for (guint i = 0; i < G_N_ELEMENTS(rates); i++) {
+      push_picture(h, i, rates[i].target);
+      fail_unless_equals_int(mpp_mock_last_cfg_s32("rc:bps_max"), rates[i].peak);
+      fail_unless_equals_int(mpp_mock_last_cfg_s32("rc:bps_min"),
+                             modes[m] == MPP_ENC_RC_MODE_CBR ? rates[i].cbr_min
+                                                             : rates[i].vbr_min);
+    }
+    gst_harness_teardown(h);
+  }
+}
+GST_END_TEST
+
 GST_START_TEST(test_fps_out_overrides_only_the_output_rate) {
   mpp_mock_reset();
   GstHarness *h = enc_test_harness("mpph265enc", RAW_CAPS "60000/1001");
@@ -104,6 +134,7 @@ static Suite *enc_framerate_suite(void) {
   Suite *suite = suite_create("enc-framerate");
   TCase *tc = tcase_create("rate-control");
   tcase_add_test(tc, test_mpp_rates_preserve_caps_across_live_bitrate_changes);
+  tcase_add_test(tc, test_100_mbps_peak_fits_mpp_at_start_and_after_live_change);
   tcase_add_test(tc, test_fps_out_overrides_only_the_output_rate);
   tcase_add_test(tc, test_anti_flicker_fallback_is_cached_per_encoder);
   tcase_add_test(tc, test_refusing_both_anti_flicker_names_blocks_start);
