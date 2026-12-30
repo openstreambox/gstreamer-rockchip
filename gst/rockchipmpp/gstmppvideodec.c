@@ -292,7 +292,7 @@ gst_mpp_video_dec_shutdown (GstVideoDecoder * decoder, gboolean drain,
   GstMppDec *mppdec = GST_MPP_DEC (decoder);
   MppPacket mpkt;
   MPP_RET ret;
-  gint generation = g_atomic_int_get (&mppdec->reset_generation);
+  gint generation = mppdec->drain_generation;
   gint previous = 0;
   gint64 since = 0;
 

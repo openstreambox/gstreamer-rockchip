@@ -74,6 +74,9 @@ struct _GstMppDec
   /* generation bumped before a non-draining reset wakes blocked MPP calls */
   gint reset_generation;
 
+  /* Shared by EOS submission and completion under the decoder mutex. */
+  gint drain_generation;
+
   /* Odd while processing output, even while polling MPP. */
   gint output_generation;
 
