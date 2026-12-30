@@ -1,0 +1,4 @@
+# Stock GLib hides the submitter's atomic unref and the reaper's refs == 1
+# load from TSan. Instrumenting GLib's refcount operations clears both reports
+# on submitted and fence in test_stop_escape_keeps_inflight_submit_alive.
+race_top:^gst_rga_frame_reaper_thread$
