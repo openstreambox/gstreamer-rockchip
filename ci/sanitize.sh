@@ -37,6 +37,28 @@ meson compile -C "$build"
 # Meson replaces LD_PRELOAD for mock tests. Use its registered commands
 # and environments, but put GCC's runtime before the instrumented mock.
 cd "$build"
+glib=
+if [[ $1 == tsan ]]; then
+  # GLib's internal GMutex atomics order the pool-spawner queue. Stock
+  # builds hide that handoff from TSan. Build only the matching core.
+  version=$(pkg-config --modversion glib-2.0)
+  [[ $version == 2.84.4 ]] || {
+    echo "No verified TSan GLib source for $version" >&2
+    exit 1
+  }
+  curl --fail --location --proto '=https' --max-time 60 -o glib.tar.xz \
+    "https://download.gnome.org/sources/glib/2.84/glib-$version.tar.xz"
+  echo '8a9ea10943c36fc117e253f80c91e477b673525ae45762942858aef57631bb90  glib.tar.xz' | sha256sum -c -
+  tar xf glib.tar.xz
+  meson setup glib-build "glib-$version" --wrap-mode=nodownload \
+    -Dbuildtype=debug -Db_sanitize=thread -Dtests=false -Dinstalled_tests=false \
+    -Dintrospection=disabled -Dman-pages=disabled -Ddocumentation=false \
+    -Dnls=disabled -Dsysprof=disabled -Ddtrace=disabled -Dsystemtap=disabled
+  ninja -C glib-build -j3 glib/libglib-2.0.so.0.8400.4
+  glib="$build/glib-build/glib/libglib-2.0.so.0"
+  bash "$workspace/ci/tsan-glib.test.sh" "$glib" "$version"
+fi
+
 jq -ce '
   map(select(.name != "rockchipmpp plugin registration and properties" and
              .name != "rockchiprga d5 exact quality limits")) |
@@ -52,8 +74,9 @@ while IFS= read -r test; do
   printf '== %s: %s ==\n' "$1" "$name"
   limit=$(jq -er '.timeout | select(. > 0)' <<< "$test")
   jq --raw-output0 '.cmd[]' <<< "$test" > command.args
-  jq --raw-output0 --arg runtime "$runtime" '
+  jq --raw-output0 --arg runtime "$runtime" --arg glib "$glib" '
     .env | .LD_PRELOAD = ($runtime + (if .LD_PRELOAD then ":" + .LD_PRELOAD else "" end)) |
+    if $glib != "" then .LD_PRELOAD += ":" + $glib else . end |
     to_entries[] | "\(.key)=\(.value)"
   ' <<< "$test" > test.env
   mapfile -d '' -t cmd < command.args

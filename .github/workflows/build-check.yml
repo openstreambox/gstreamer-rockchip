@@ -325,6 +325,9 @@ jobs:
       - name: Run instrumented C tests
         run: |
           shellcheck ci/sanitize.sh
+          if [[ "$GITHUB_JOB" == tsan ]]; then
+            shellcheck ci/tsan-glib.test.sh
+          fi
           CC="ccache gcc" bash ci/sanitize.sh "$GITHUB_JOB"
       - uses: actions/cache/save@v6
         if: github.event_name != 'pull_request'
