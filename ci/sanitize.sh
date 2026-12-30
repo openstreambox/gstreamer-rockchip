@@ -121,12 +121,16 @@ if [[ $1 == tsan ]]; then
   # builds hide that handoff from TSan. Build only the matching core.
   version=$(pkg-config --modversion glib-2.0)
   [[ $version == 2.84.4 ]] || {
-    echo "No verified TSan GLib source for $version" >&2
+    echo "No verified TSan GLib source for $version; update version and checksum together" >&2
     exit 1
   }
-  curl --fail --location --proto '=https' --max-time 60 -o glib.tar.xz \
+  curl --fail --location --proto '=https' --max-time 60 --retry 3 --retry-delay 2 \
+    -o glib.tar.xz \
     "https://download.gnome.org/sources/glib/2.84/glib-$version.tar.xz"
-  echo '8a9ea10943c36fc117e253f80c91e477b673525ae45762942858aef57631bb90  glib.tar.xz' | sha256sum -c -
+  echo '8a9ea10943c36fc117e253f80c91e477b673525ae45762942858aef57631bb90  glib.tar.xz' | sha256sum -c - || {
+    echo "TSan GLib $version checksum mismatch; verify the source and update version and checksum together" >&2
+    exit 1
+  }
   tar xf glib.tar.xz
   meson setup glib-build "glib-$version" --wrap-mode=nodownload \
     -Dbuildtype=debug -Db_sanitize=thread -Dtests=false -Dinstalled_tests=false \
