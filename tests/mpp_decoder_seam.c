@@ -3038,6 +3038,45 @@ check_video_drop_reasons (void)
 }
 
 static void
+check_auto_ten_bit (gboolean is422, gboolean linear)
+{
+  GstHarness *h = gst_harness_new ("mppvideodec");
+  MppFrameFormat format = is422 ? MPP_FMT_YUV422SP_10BIT : MPP_FMT_YUV420SP_10BIT;
+  GstCaps *caps;
+  const gchar *expected = is422 ? "NV16_10LE40" : "NV12_10LE40";
+
+  /* Without a native packed format the decoder already converts to NV12. */
+  if (gst_video_format_from_string (expected) == GST_VIDEO_FORMAT_UNKNOWN)
+    linear = TRUE;
+  mpp_mock_dec_arm (DEC_WIDTH, DEC_HEIGHT);
+  mpp_mock_dec_set_output_paused (TRUE);
+  mpp_mock_dec_set_strides (400, DEC_HEIGHT);
+  g_object_set (h->element, "fbc", TRUE, NULL);
+  gst_harness_set_src_caps_str (h, is422 ?
+      H265_BYTE_STREAM_CAPS ",chroma-format=4:2:2,bit-depth-luma=(uint)10" :
+      H265_BYTE_STREAM_CAPS ",chroma-format=4:2:0,bit-depth-luma=(uint)10");
+  g_assert_cmpint (gst_harness_push (h, make_input_buffer (0)), ==, GST_FLOW_OK);
+  g_print ("10-bit %s: linear=%d requests=%u\n", is422 ? "4:2:2" : "4:2:0",
+      linear, mpp_mock_dec_format_requests ());
+  g_assert_cmpuint (mpp_mock_dec_format_requests (), ==, linear ? 0 : 1);
+  if (!linear) {
+    g_assert_cmpint (mpp_mock_dec_requested_format (), ==,
+        MPP_FMT_YUV420SP | MPP_FRAME_FBC_AFBC_V2);
+    format |= MPP_FRAME_FBC_AFBC_V2;
+  }
+  mpp_mock_dec_set_frame_format (format);
+  mpp_mock_dec_set_output_paused (FALSE);
+  g_assert_true (wait_for_accounted_outputs (1));
+  caps = wait_for_current_src_caps (h);
+  g_assert_nonnull (caps);
+  g_assert_cmpstr (gst_structure_get_string (gst_caps_get_structure (caps, 0),
+          "format"), ==, linear ? "NV12" : expected);
+  gst_caps_unref (caps);
+  g_assert_cmpint (finish_decoder (h), ==, GST_FLOW_OK);
+  stop_decoder (h);
+}
+
+static void
 check_video_compression (void)
 {
   static const struct
@@ -3154,6 +3193,21 @@ main (int argc, char **argv)
 {
   /* The blit the mock library provides is the legacy one. */
   g_setenv ("GST_MPP_RGA_LEGACY_BLIT", "1", TRUE);
+  if (argc == 2 && g_str_has_prefix (argv[1], "auto-")) {
+    gboolean disable420 = !strcmp (argv[1], "auto-nv12-10");
+    gboolean disable422 = !strcmp (argv[1], "auto-nv16-10");
+
+    g_unsetenv ("GST_MPP_DEC_DISABLE_NV12_10");
+    g_unsetenv ("GST_MPP_DEC_DISABLE_NV16_10");
+    if (disable420)
+      g_setenv ("GST_MPP_DEC_DISABLE_NV12_10", "1", TRUE);
+    if (disable422)
+      g_setenv ("GST_MPP_DEC_DISABLE_NV16_10", "1", TRUE);
+    gst_init (&argc, &argv);
+    check_auto_ten_bit (FALSE, disable420);
+    check_auto_ten_bit (TRUE, disable422);
+    goto done;
+  }
   gst_init (&argc, &argv);
 
   if (argc == 2 && !strcmp (argv[1], "video-policy")) {

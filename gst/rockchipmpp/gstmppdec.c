@@ -943,16 +943,9 @@ gst_mpp_dec_update_simple_video_info (GstVideoDecoder * decoder,
       align, FALSE, FALSE, NULL);
 }
 
-void
-gst_mpp_dec_fixup_video_info (GstVideoDecoder * decoder, GstVideoFormat format,
-    gint width, gint height)
+static GstVideoFormat
+gst_mpp_dec_output_format (GstMppDec * self, GstVideoFormat format)
 {
-  GstMppDec *self = GST_MPP_DEC (decoder);
-  GstVideoInfo *info = &self->info;
-
-  if (self->rotation % 180)
-    SWAP (width, height);
-
   /* Figure out output format */
   if (self->format != GST_VIDEO_FORMAT_UNKNOWN)
     /* Use specified format */
@@ -973,8 +966,83 @@ gst_mpp_dec_fixup_video_info (GstVideoDecoder * decoder, GstVideoFormat format,
     format = GST_VIDEO_FORMAT_NV12;
 #endif
 
-  gst_mpp_video_info_update_format (info, format,
+  return format;
+}
+
+void
+gst_mpp_dec_fixup_video_info (GstVideoDecoder * decoder, GstVideoFormat format,
+    gint width, gint height)
+{
+  GstMppDec *self = GST_MPP_DEC (decoder);
+
+  if (self->rotation % 180)
+    SWAP (width, height);
+
+  gst_mpp_video_info_update_format (&self->info,
+      gst_mpp_dec_output_format (self, format),
       self->width ? : width, self->height ? : height);
+}
+
+static gboolean
+gst_mpp_dec_needs_conversion (GstMppDec * self, GstVideoFormat src,
+    GstVideoFormat dst, gint width, gint height)
+{
+  return self->rotation || src != dst ||
+      (self->width && self->width != width) ||
+      (self->height && self->height != height) ||
+      self->crop_x || self->crop_y ||
+      (self->crop_w && (gint) self->crop_w != width) ||
+      (self->crop_h && (gint) self->crop_h != height);
+}
+
+gboolean
+gst_mpp_dec_can_use_fbc (GstMppDec * self)
+{
+  static const struct
+  {
+    const gchar *chroma;
+    MppFrameFormat format;
+  } packed[] = {
+    {"4:2:0", MPP_FMT_YUV420SP_10BIT},
+    {"4:2:2", MPP_FMT_YUV422SP_10BIT},
+  };
+  GstStructure *caps = gst_caps_get_structure (self->input_state->caps, 0);
+  const gchar *chroma = gst_structure_get_string (caps, "chroma-format");
+  guint i, depth = 0;
+  gint signed_depth;
+
+  if (!gst_structure_get_uint (caps, "bit-depth-luma", &depth) &&
+      gst_structure_get_int (caps, "bit-depth-luma", &signed_depth))
+    depth = signed_depth;
+
+  /* The AFBC request is NV12. A fixed target needs positive evidence of
+   * passthrough; auto must also allow for overrides on possible inputs. */
+  if (self->format != GST_VIDEO_FORMAT_UNKNOWN &&
+      (depth != 8 || g_strcmp0 (chroma, "4:2:0")))
+    return FALSE;
+
+  /* Zero dimensions keep any fixed size or crop linear across resizes. */
+  if (gst_mpp_dec_needs_conversion (self, GST_VIDEO_FORMAT_NV12,
+          gst_mpp_dec_output_format (self, GST_VIDEO_FORMAT_NV12), 0, 0))
+    return FALSE;
+
+  if (depth && depth != 10)
+    return TRUE;
+
+  for (i = 0; i < G_N_ELEMENTS (packed); i++) {
+    GstVideoFormat src;
+
+    if (chroma && strcmp (chroma, packed[i].chroma))
+      continue;
+    src = gst_mpp_mpp_format_to_gst_format (packed[i].format);
+    /* Missing headers alone don't imply an unlabeled input is 10-bit. */
+    if (src == GST_VIDEO_FORMAT_UNKNOWN && !depth)
+      continue;
+    if (gst_mpp_dec_needs_conversion (self, src,
+            gst_mpp_dec_output_format (self, src), 0, 0))
+      return FALSE;
+  }
+  return TRUE;
 }
 
 static gboolean
@@ -1043,11 +1111,8 @@ gst_mpp_dec_apply_info_change (GstVideoDecoder * decoder, MppFrame mframe)
   dst_width = GST_VIDEO_INFO_WIDTH (info);
   dst_height = GST_VIDEO_INFO_HEIGHT (info);
 
-  if (self->rotation || dst_format != src_format ||
-      dst_width != width || dst_height != height ||
-      self->crop_x != 0 || self->crop_y != 0 ||
-      (self->crop_w != 0 && (gint) self->crop_w != width) ||
-      (self->crop_h != 0 && (gint) self->crop_h != height)) {
+  if (gst_mpp_dec_needs_conversion (self, src_format, dst_format, width,
+          height)) {
     if (afbc || rfbc || offset_x || offset_y) {
       GST_ERROR_OBJECT (self, "unable to convert with FBC or offsets (%d, %d)",
           offset_x, offset_y);
