@@ -327,6 +327,14 @@ pinned MPP and a simulated two-core chip:
 H.265 survived all 80 runs from 15 to 60 fps. No board has measured this. Only a
 repair in MPP removes the crash.
 
+**Re-check when MPP is upgraded.** The decision was to ship 1.15 with this limit.
+With the new MPP, check:
+
+- whether H.264 still crashes after a failed picture at 30 to 60 fps;
+- whether the plugin still needs to rebuild the encoder after a failed picture.
+
+Then update or remove this limit, and the rebuild if it is no longer needed.
+
 MPP owns each accepted input until it returns the packet for that picture. The
 pinned MPP returns a failed picture without `KEY_INPUT_FRAME`, but it copies the
 input's PTS to the packet first. The encoder therefore sets that PTS to the frame
