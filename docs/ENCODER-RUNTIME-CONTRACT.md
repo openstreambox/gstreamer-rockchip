@@ -16,8 +16,29 @@ picture, failed creation on send and poll, and refused reference restoration.
 While work is pending the output loop reports one encode error after two
 seconds without an accepted picture or a returned packet. It wakes waiting
 input and pauses without calling reset. Idle time and downstream pushes do
-not count. MPP reset or destroy during later teardown can still block in the
-vendor library. A stuck call remains the engine watchdog’s responsibility.
+not count.
+
+A live setting change or key frame request makes the caller wait inside MPP
+while it holds the stream lock, so a stuck call also stops the output loop. A
+short-lived thread watches each of these calls and takes neither the stream
+lock nor the encoder mutex. It posts the same error two seconds after the last
+accepted picture or returned packet, but never within the first second of the
+call. The error therefore arrives two to three seconds after the stall began.
+With no picture pending, the two seconds start with the call. A call that
+returns before its limit posts nothing, however slow it was. A call that needs
+longer counts as stuck.
+
+The error does not free the encoder. Input, flush and stop wait until the call
+returns, and forever if it never does. If it returns late there is no second
+error, no further picture is submitted, and input returns an error until a
+flush or a new start.
+
+These can still block without an error: starting MPP, replacing a lost context,
+MPP reset or destroy during a flush, end of stream, caps change or stop, and a
+stuck picture conversion. They remain the engine watchdog’s responsibility.
+`enc-stall` checks the output loop. `enc-call-stall` holds a bitrate change and
+a key frame request inside a mock MPP, both stuck and slow. No board has shown
+a stuck call yet.
 
 ## Final stop [EXISTS, host regression]
 
