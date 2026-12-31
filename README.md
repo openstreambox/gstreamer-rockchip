@@ -10,12 +10,20 @@ nine-factory plugin set to eleven with two first-party librga elements.
 1.15.0 is our fork version. Upstream stays at 1.14.4. The first package
 version in this series is `1.15.0+ceralive.1`.
 
-Host tests covered these changes. We have not tested them on a board yet.
+We tested these changes on the host and in arm64 CI on Bookworm and
+Trixie. We have not tested them on a board yet.
 
 - The encoder avoids a bitrate calculation overflow at 59.94 and 29.97 fps
   without changing the frame rate it reports. It restores settings after a restart.
-- The encoder and video decoder report stalled work. A pause in camera input
-  alone does not trigger an error. The decoder keeps the last picture at end of stream.
+- H.264 reports the profile that peers expect and offers `level=auto`.
+  H.264 and H.265 apply the new level to the first resized picture.
+- A stuck bitrate change or key frame request can now raise an error while
+  the call is still blocked. The error does not unblock MPP.
+- The video decoder reports a stalled drain before resetting MPP. With
+  `ignore-error` on, it keeps damaged pictures that have a buffer.
+  In the H.264 test, input resumed after 2.5 seconds without an error.
+- The JPEG decoder releases pending packets on stop, reports failed output
+  calls and stops scaling when the input returns to the requested size.
 - The compositor passes inset opacity to RGA. Tests also cover moving and
   removing the inset while a frame is being drawn.
 - The MPP converter warns once about misaligned input. The X11 sink handles
@@ -65,7 +73,8 @@ legacy Radxa runtime for rollback; it does not depend on the provider's new name
 
 For code changes, Build Check also requires two native arm64 jobs on Trixie.
 `asan` checks for memory errors, leaks and undefined behavior. `tsan` checks
-for data races. Both cover the MPP and RGA plugins.
+for data races. Both cover MPP and RGA. The address checker also runs the
+two X11 sink tests.
 
 The two package builds use different RGA inputs:
 

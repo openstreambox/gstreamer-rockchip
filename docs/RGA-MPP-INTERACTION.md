@@ -757,6 +757,12 @@ that is not 0/90/180/270 is a layout rejection, not a silent no-rotation.
 
 ### Compressed and offset MPP output never reaches RGA
 
+`mppvideodec` leaves compression off by default. With `fbc=true`, it
+requests AFBC only for direct output. Rotation, scaling, cropping or a
+format conversion need linear pictures. Host tests checked that disabling
+packed 10-bit output selects linear NV12 and that switching to monochrome
+clears an earlier AFBC request.
+
 The decoder refuses to hand RGA an AFBC or RFBC frame, or one carrying a non-zero
 MPP `offset_x`/`offset_y` (`gst_mpp_dec_get_gst_buffer()`). Those are recorded as
 `layout-rejections`. Cropping is different: a `GstVideoCropMeta` is pushed *into*
@@ -893,6 +899,10 @@ would miss frame deadlines silently.
   match, with zero conversion or composite calls.
 
 ## `mppjpegdec` tries MPP's own post-processor first
+
+The decoder checks again on each format change. With output fixed at 720p,
+the host test switched from 720p to 1080p and back. Only the middle picture
+needed scaling. The test checked NV12 and NV16 output, not pixel quality.
 
 MJPEG decode does **not** reach for RGA first. `gst_mpp_jpeg_dec_set_format()`
 prefers MPP's internal post-processor, and only what the PP cannot do falls

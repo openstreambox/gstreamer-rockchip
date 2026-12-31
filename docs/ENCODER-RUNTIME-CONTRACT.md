@@ -14,6 +14,18 @@ encoder tries `tune:atf_str` and remembers which name worked. If neither
 works, setup fails. `enc-framerate` checks the settings and stream caps,
 not the bitrate delivered by a board.
 
+## Profiles and levels in 1.15.0 [EXISTS, host tests]
+
+H.264 reports `main` and `high` in caps. Setting `profile=baseline`
+reports `constrained-baseline`. Level 4 remains the default. With
+`level=auto`, the encoder selects the lowest level that fits the format.
+A bitrate increase can raise it. A decrease does not lower it until the
+format changes.
+
+Both encoders check coded width and height separately. H.265 counts
+padding in the picture size. In the host tests, the first resized H.264
+and H.265 pictures already used the new level.
+
 ## Replacement encoder context [EXISTS, host regression]
 
 The restart path reads defaults from the new context and writes the last
