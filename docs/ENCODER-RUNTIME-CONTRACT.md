@@ -76,7 +76,7 @@ a stuck call yet.
 Final reset closes input until the next successful start. Late caps and flush
 completion cannot reopen the output task while the pads are still active.
 
-Unlike the encoder, the decoder can accept input before the flush callback runs, and late caps or a flush can reopen input after final stop.
+The decoder can accept input before the flush callback runs; code inspection, not a host test, suggests that changed caps or a flush can also clear its flushing flag during teardown, before the pads deactivate and stop completes.
 
 ## Stride changes [EXISTS, host regression]
 
