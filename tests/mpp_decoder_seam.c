@@ -1086,6 +1086,7 @@ static void
 test_jpeg_drain_retries_mpp_nok_until_deadline (void)
 {
   GstHarness *h;
+  GstBus *bus;
   GstFlowReturn result;
   gint64 elapsed;
 
@@ -1093,6 +1094,7 @@ test_jpeg_drain_retries_mpp_nok_until_deadline (void)
   mpp_mock_dec_arm (DEC_WIDTH, DEC_HEIGHT);
   h = gst_harness_new ("mppjpegdec");
   g_assert_nonnull (h);
+  bus = watch_errors (h);
   gst_harness_set_src_caps_str (h, JPEG_CAPS);
   g_assert_cmpint (gst_harness_push (h, make_input_buffer (0)), ==, GST_FLOW_OK);
 
@@ -1101,8 +1103,11 @@ test_jpeg_drain_retries_mpp_nok_until_deadline (void)
   result = finish_decoder (h);
   elapsed = g_get_monotonic_time () - elapsed;
   g_assert_cmpint (result, ==, GST_FLOW_ERROR);
-  g_assert_cmpint (elapsed, >=, 80 * 1000);
-  g_assert_cmpint (elapsed, <, G_USEC_PER_SEC);
+  g_assert_cmpint (elapsed, >=, 2 * G_USEC_PER_SEC);
+  g_assert_cmpint (elapsed, <, 3 * G_USEC_PER_SEC);
+  g_assert_cmpuint (take_errors (bus), ==, 1);
+  gst_element_set_bus (h->element, NULL);
+  gst_object_unref (bus);
   g_assert_cmpuint (mpp_mock_jpeg_input_poll_calls (), >, 1);
   g_print ("MPP_NOK drain retried %u times for %.1f ms before failure\n",
       mpp_mock_jpeg_input_poll_calls (), elapsed / 1000.0);
@@ -2955,6 +2960,41 @@ change_format_thread (gpointer data)
 }
 
 static void
+check_jpeg_last_picture (GThreadFunc drain, guint delay_ms)
+{
+  GstHarness *h = start_jpeg (FALSE, DEC_WIDTH);
+  GstBus *bus = watch_errors (h);
+  DecoderFinishCall call = { .h = h };
+  GThread *thread;
+  GstBuffer *out;
+  gint64 until;
+
+  /* The last picture holds the input slot needed for the EOS packet. */
+  mpp_mock_dec_set_output_paused (TRUE);
+  g_assert_cmpint (gst_harness_push (h, make_input_buffer (0)), ==, GST_FLOW_OK);
+  mpp_mock_jpeg_set_input_timeouts (100000);
+  thread = g_thread_new ("jpeg-drain", drain, &call);
+  until = g_get_monotonic_time () + G_USEC_PER_SEC;
+  while (!mpp_mock_jpeg_input_poll_calls () && g_get_monotonic_time () < until)
+    g_usleep (1000);
+  g_assert_cmpuint (mpp_mock_jpeg_input_poll_calls (), >, 0);
+  g_assert_false (completed (&call, delay_ms * 1000));
+  mpp_mock_dec_set_output_paused (FALSE);
+  mpp_mock_jpeg_set_input_timeouts (0);
+  g_assert_true (completed (&call, G_USEC_PER_SEC));
+  g_thread_join (thread);
+  g_assert_cmpint (call.result, ==, GST_FLOW_OK);
+  out = gst_harness_try_pull (h);
+  g_assert_nonnull (out);
+  g_assert_cmpuint (GST_BUFFER_PTS (out), ==, input_pts (0));
+  gst_buffer_unref (out);
+  g_assert_null (gst_harness_try_pull (h));
+  g_assert_cmpuint (take_errors (bus), ==, 0);
+  stop_watched_decoder (h, bus);
+  g_print ("JPEG: last picture delivered after %u ms\n", delay_ms);
+}
+
+static void
 check_combined_drain_deadline (void)
 {
   GstHarness *h = start_decoder (FALSE);
@@ -3666,6 +3706,8 @@ main (int argc, char **argv)
     /* First: the converter remembers format pairs that failed, as below. */
     check_jpeg_round_trip (FALSE);
     check_jpeg_round_trip (TRUE);
+    check_jpeg_last_picture (finish_decoder_thread, 500);
+    check_jpeg_last_picture (change_format_thread, 1500);
     check_jpeg_late_output ();
     check_jpeg_interrupted_stop ();
     check_jpeg_slow_stop ();
