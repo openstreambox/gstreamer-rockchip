@@ -39,6 +39,7 @@ struct _GstMppVideoDec
   GstMppDec parent;
 
   gint poll_timeout;
+  gboolean requested_fbc;
 };
 
 #define parent_class gst_mpp_video_dec_parent_class
@@ -187,7 +188,33 @@ gst_mpp_video_dec_set_format (GstVideoDecoder * decoder,
       return FALSE;
   }
 
+  if (!mppdec->input_state)
+    GST_MPP_VIDEO_DEC (decoder)->requested_fbc = FALSE;
   return pclass->set_format (decoder, state);
+}
+
+static gboolean
+gst_mpp_video_dec_can_use_fbc (GstMppDec * dec)
+{
+  GstStructure *caps = gst_caps_get_structure (dec->input_state->caps, 0);
+  guint parser_depth;
+  gint depth;
+
+  /* The converter cannot read compressed surfaces. Even a fixed size that
+   * matches now can require scaling after an in-stream resolution change. */
+  if (dec->rotation || dec->width || dec->height ||
+      dec->crop_x || dec->crop_y || dec->crop_w || dec->crop_h)
+    return FALSE;
+
+  if (dec->format == GST_VIDEO_FORMAT_UNKNOWN)
+    return TRUE;
+
+  /* Explicit NV12 is passthrough only for 8-bit 4:2:0 input. */
+  return dec->format == GST_VIDEO_FORMAT_NV12 &&
+      !g_strcmp0 (gst_structure_get_string (caps, "chroma-format"), "4:2:0") &&
+      ((gst_structure_get_uint (caps, "bit-depth-luma", &parser_depth) &&
+          parser_depth == 8) ||
+      (gst_structure_get_int (caps, "bit-depth-luma", &depth) && depth == 8));
 }
 
 static gboolean
@@ -197,6 +224,7 @@ gst_mpp_video_dec_startup (GstVideoDecoder * decoder)
   GstMppDec *mppdec = GST_MPP_DEC (decoder);
   GstVideoCodecState *state = mppdec->input_state;
   GstBuffer *codec_data = state->codec_data;
+  gboolean fbc = mppdec->fbc && gst_mpp_video_dec_can_use_fbc (mppdec);
   GstMapInfo mapinfo = { 0, };
   MppPacket mpkt;
 
@@ -214,10 +242,17 @@ gst_mpp_video_dec_startup (GstVideoDecoder * decoder)
     gst_buffer_unref (codec_data);
   }
 
-  if (mppdec->fbc) {
-    MppFrameFormat mpp_format = MPP_FMT_YUV420SP | MPP_FRAME_FBC_AFBC_V2;
-    mppdec->mpi->control (mppdec->mpp_ctx, MPP_DEC_SET_OUTPUT_FORMAT,
-        &mpp_format);
+  /* A caps change reuses the MPP context and its previous format request. */
+  if (fbc || self->requested_fbc) {
+    MppFrameFormat mpp_format = MPP_FMT_YUV420SP;
+
+    if (fbc)
+      mpp_format |= MPP_FRAME_FBC_AFBC_V2;
+    if (mppdec->mpi->control (mppdec->mpp_ctx, MPP_DEC_SET_OUTPUT_FORMAT,
+            &mpp_format) == MPP_OK)
+      self->requested_fbc = fbc;
+    else if (!fbc)
+      return FALSE;
   }
 
   self->poll_timeout = 0;
