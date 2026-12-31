@@ -100,6 +100,71 @@ extern void mpp_mock_dec_pause_next_reset(void);
 extern unsigned mpp_mock_dec_reset_paused(void);
 extern void mpp_mock_dec_resume_reset(void);
 
+static gpointer push_eos(gpointer data) {
+  return GINT_TO_POINTER(gst_harness_push_event(data, gst_event_new_eos()));
+}
+
+GST_START_TEST(test_eos_delivers_late_picture_before_reset) {
+  GstBus *bus = gst_bus_new();
+  GstHarness *h = live_encoder(bus);
+  gst_harness_set_drop_buffers(h, FALSE);
+  mpp_mock_enc_arm_reset_drain();
+  for (guint i = 0; i < 3; i++)
+    fail_unless_equals_int(enc_test_push(h, i, 30), GST_FLOW_OK);
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_queued_packets, 3));
+  mpp_mock_dec_pause_next_reset();
+  GThread *eos = g_thread_new("eos", push_eos, h);
+  GstMppEnc *enc = (GstMppEnc *)h->element;
+  gint64 deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
+  while (!g_atomic_int_get(&enc->flushing) && g_get_monotonic_time() < deadline)
+    g_thread_yield();
+  fail_unless(g_atomic_int_get(&enc->flushing));
+  mpp_mock_enc_release_packets(2);
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_packet_deinits, 2));
+  fail_if(gst_bus_timed_pop_filtered(bus, 80 * GST_MSECOND, GST_MESSAGE_ERROR));
+  mpp_mock_enc_release_packets(3);
+  /* The mock also releases packets on reset. Count before that can hide loss. */
+  fail_unless(enc_test_wait_uint(mpp_mock_dec_reset_paused, 1));
+  guint delivered = gst_harness_buffers_in_queue(h);
+  mpp_mock_dec_resume_reset();
+  fail_unless(GPOINTER_TO_INT(g_thread_join(eos)));
+  fail_unless_equals_int(delivered, 3);
+  for (guint i = 0; i < 3; i++) {
+    GstBuffer *packet = gst_harness_try_pull(h);
+    fail_unless(packet);
+    fail_unless_equals_uint64(GST_BUFFER_PTS(packet), gst_util_uint64_scale(i, GST_SECOND, 30));
+    gst_buffer_unref(packet);
+  }
+  stop_live_encoder(h, bus);
+}
+GST_END_TEST
+
+GST_START_TEST(test_eos_reports_stall_before_reset) {
+  GstBus *bus = gst_bus_new();
+  GstHarness *h = live_encoder(bus);
+  mpp_mock_enc_arm_reset_drain();
+  fail_unless_equals_int(enc_test_push(h, 0, 30), GST_FLOW_OK);
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_queued_packets, 1));
+  mpp_mock_dec_pause_next_reset();
+  gint64 start = g_get_monotonic_time();
+  GThread *eos = g_thread_new("eos", push_eos, h);
+  fail_unless(enc_test_wait_uint(mpp_mock_dec_reset_paused, 1));
+  gint64 elapsed = g_get_monotonic_time() - start;
+  GstMessage *message = gst_bus_pop_filtered(bus, GST_MESSAGE_ERROR);
+  mpp_mock_dec_resume_reset();
+  g_thread_join(eos);
+  fail_unless(message, "reset started without an encoder stall error");
+  fail_unless(elapsed >= 2 * G_USEC_PER_SEC && elapsed < 3 * G_USEC_PER_SEC);
+  GError *error = NULL;
+  gst_message_parse_error(message, &error, NULL);
+  fail_unless(g_error_matches(error, GST_STREAM_ERROR, GST_STREAM_ERROR_ENCODE));
+  fail_unless_equals_string(error->message, "encoder returned nothing for 2 s");
+  g_clear_error(&error);
+  gst_message_unref(message);
+  stop_live_encoder(h, bus);
+}
+GST_END_TEST
+
 static gpointer flush_stop(gpointer data) {
   return GINT_TO_POINTER(gst_harness_push_event(data, gst_event_new_flush_stop(TRUE)));
 }
@@ -205,6 +270,8 @@ static Suite *enc_stall_suite(void) {
   tcase_add_test(tc, test_reset_first_poll_miss_does_not_cross_segments);
   tcase_add_test(tc, test_flush_poll_error_allows_new_segment);
   tcase_add_test(tc, test_unresolved_reset_blocks_new_input);
+  tcase_add_test(tc, test_eos_delivers_late_picture_before_reset);
+  tcase_add_test(tc, test_eos_reports_stall_before_reset);
   suite_add_tcase(suite, tc);
   return suite;
 }
