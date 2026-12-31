@@ -82,7 +82,7 @@ typedef struct {
   atomic_int started;
   atomic_int done;
   gboolean result;
-} FlushStart;
+} FlushEvents;
 
 /* gst_mpp_enc_handle_frame() only queues the frame and broadcasts; the
  * mpp_frame_set_buffer() call happens later on the encoder's srcpad task
@@ -113,7 +113,7 @@ static gboolean wait_for_atomic(atomic_int *value, gint64 timeout_us) {
   while (!atomic_load(value)) {
     if (g_get_monotonic_time() >= deadline)
       return FALSE;
-    g_usleep(1000);
+    g_thread_yield();
   }
   return TRUE;
 }
@@ -136,14 +136,12 @@ static gpointer push_blocked_frame(gpointer data) {
   return NULL;
 }
 
-static gpointer send_flush_start(gpointer data) {
-  FlushStart *flush = data;
-  GstVideoEncoder *encoder = GST_VIDEO_ENCODER(flush->harness->element);
-  GstVideoEncoderClass *klass = GST_VIDEO_ENCODER_GET_CLASS(encoder);
+static gpointer send_flush_events(gpointer data) {
+  FlushEvents *flush = data;
   atomic_store(&flush->started, 1);
-  GST_VIDEO_ENCODER_STREAM_LOCK(encoder);
-  flush->result = klass->flush(encoder);
-  GST_VIDEO_ENCODER_STREAM_UNLOCK(encoder);
+  flush->result =
+      gst_harness_push_event(flush->harness, gst_event_new_flush_start()) &&
+      gst_harness_push_event(flush->harness, gst_event_new_flush_stop(TRUE));
   atomic_store(&flush->done, 1);
   return NULL;
 }
@@ -574,19 +572,32 @@ GST_START_TEST(test_flush_wakes_pending_full_frame) {
   fail_unless(wait_for_atomic(&push.started, G_USEC_PER_SEC),
               "extra push thread did not start");
 
+  /* The frame is listed before handle_frame takes the encoder mutex. Once
+   * converted, it releases the stream lock at the pending-full wait. */
+  GstVideoEncoder *encoder = GST_VIDEO_ENCODER(h->element);
   gint64 frame_deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
-  while (encoder_frame_count(h->element) < max_pending + 1 &&
-         g_get_monotonic_time() < frame_deadline)
-    g_usleep(1000);
+  gboolean converted = FALSE;
+  do {
+    GST_VIDEO_ENCODER_STREAM_LOCK(encoder);
+    GstVideoCodecFrame *frame = gst_video_encoder_get_frame(encoder, max_pending);
+    if (frame) {
+      converted = frame->output_buffer != NULL;
+      gst_video_codec_frame_unref(frame);
+    }
+    GST_VIDEO_ENCODER_STREAM_UNLOCK(encoder);
+    if (!converted)
+      g_thread_yield();
+  } while (!converted && g_get_monotonic_time() < frame_deadline);
+  fail_unless(converted, "extra frame did not reach the pending-full wait");
   fail_unless_equals_int(encoder_frame_count(h->element), max_pending + 1);
   fail_unless(!atomic_load(&push.done),
               "extra frame did not block at the pending-full wait");
   fail_unless_equals_int(mpp_mock_enc_queue_depth(), max_pending);
 
   alarm(10);
-  FlushStart flush = {.harness = h, .result = FALSE};
+  FlushEvents flush = {.harness = h, .result = FALSE};
   GThread *flush_thread =
-      g_thread_new("flush-start", send_flush_start, &flush);
+      g_thread_new("flush-events", send_flush_events, &flush);
   gboolean flush_started = wait_for_atomic(&flush.started, G_USEC_PER_SEC);
   gint64 wake_started = g_get_monotonic_time();
   gboolean push_woke =
@@ -605,7 +616,7 @@ GST_START_TEST(test_flush_wakes_pending_full_frame) {
   if (!push_finished || !flush_finished) {
     alarm(1);
     while (TRUE)
-      g_usleep(G_USEC_PER_SEC);
+      pause();
   }
 
   g_thread_join(push_thread);
@@ -615,7 +626,7 @@ GST_START_TEST(test_flush_wakes_pending_full_frame) {
   fail_unless(push_woke,
               "pending-full frame missed the flush wake deadline");
   fail_unless(flush_finished,
-              "flush-start did not complete before the outer deadline");
+              "flush events did not complete before the outer deadline");
   fail_unless_equals_int(push.result, GST_FLOW_FLUSHING);
   fail_unless(flush.result);
   g_print("pending-full flush wake: latency=%" G_GINT64_FORMAT
