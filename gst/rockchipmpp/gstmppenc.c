@@ -2506,7 +2506,7 @@ gst_mpp_enc_send_frame_locked (GstVideoEncoder * encoder)
     return FALSE;
 
   /* At low frame rates a late packet can report failure before MPP gets
-   * another picture. From about 25 fps MPP already holds the next ones.
+   * another picture. Above 25 fps MPP already holds the next ones.
    * Never wait for output if nothing was submitted. */
   if (!GST_MPP_ENC_FLUSHING (encoder) &&
       (self->mpp_type == MPP_VIDEO_CodingAVC ||
