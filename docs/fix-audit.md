@@ -82,80 +82,85 @@ Host tests and hosted arm64 CI covered the code below. No board results yet. Use
 `meson test -C build --list` to find the suite, then run
 `meson test -C build --print-errorlogs 'rockchipmpp enc-framerate'`
 with the chosen suite name. Decoder checks are in `tests/mpp_decoder_seam.c`.
-Profile and level tests are in `tests/mpp_gstharness.c`. The ABI
-column marks pending comparisons of MPP symbols, not a pass.
+Profile and level tests are in `tests/mpp_gstharness.c`. Build Check run
+`52885947023` verified the plugin's MPP symbols against the pinned runtime
+on both arm64 builds. This was a check of the combined plugin, not a
+separate symbol comparison for each commit.
+
+The review column records independent verdicts on the listed fixes. The
+extra flush tests still need review. They were added after the decoder review.
 
 | Provenance SHA | Red/green outputs (host test and result) | Hardware gate | MPP ABI closure | Reviewer verdict |
 |---|---|---|---|---|
-| `95c545474c5b56f7874cbebec923cff28e923daa` | `rockchipmpp decoder dmabuf caps and pending-frame bound`: ThreadSanitizer caught a race during packet submission. The synchronized run passed. | hardware-independent | pending | needs-human-review |
-| `f250a32ead6918bf6d81f0c497c40e5140c32ef4` | `rkximage modifier mask`: shifting by 31 failed. The 64-bit mask passed all 16 cases. | hardware-independent | not linked to MPP | needs-human-review |
-| `e40667c62e92276feee72473bceaec395770d12d` | `rkximage aspect ratio`: with aspect preservation off, the image filled 1920 pixels instead of 1440. | hardware-independent | not linked to MPP | needs-human-review |
-| `34b00dbbde49261b95a3047e3be0f9140fdd5283` | `test_custom_resize_keeps_sampled_rectangle`: a live edit mixed positions. The frame now keeps its original rectangle. | hardware-independent | pending | needs-human-review |
-| `2b0f978c61477eb6137b1c81b7651497b97ba9f4` | `test_remove_inset_before_and_after_layout_read`: removal blocked before the layout fix. Both cases already passed when this test was added. | hardware-independent | test only | needs-human-review |
-| `6ec1cb9f02aa20dce25b23acb08ea42bceaf25a6` | `test_live_move_keeps_geometry_and_blend_order`: a change in blend order now starts on the next frame. | hardware-independent | pending | needs-human-review |
-| `03160b1a3bd75faae4e155285eebadf2fdae9133` | `test_inset_alpha_reaches_improcess_destination`: the middle value was 0 instead of 128. All three values passed. | hardware-independent | pending | needs-human-review |
-| `37b2eb8a69b606e55f663aace5d18fd6f0a34c11` | `test_system_memory_alignment_warning_preserves_conversion`: ten misaligned inputs gave one warning and kept their addresses. | hardware-independent | pending | needs-human-review |
-| `15a5d1359fb7229e128f844b30522cc6b9a42eae` | `test_disabled_rga_does_not_acquire_default_backend`: disabling RGA avoided opening the backend. | hardware-independent | pending | needs-human-review |
-| `adb0d95f2bff5698577acacfd7f1e95f25807d75` | `test_disabled_rga_does_not_acquire_default_backend`: disabled RGA gave no alignment warning. | hardware-independent | pending | needs-human-review |
-| `abfb8b34640e91460479c95a656d85dc55e7c9b6` | `test_mpp_rates_preserve_caps_across_live_bitrate_changes`: MPP got 1978/33 while caps kept 60000/1001. | hardware-independent | pending | needs-human-review |
-| `ed163f8f0cb9d3db91a0df02bbd520f2b3124e56` | `test_anti_flicker_fallback_is_cached_per_encoder` and `test_refusing_both_anti_flicker_names_blocks_start`: either name worked. Refusing both blocked startup. | hardware-independent | pending | needs-human-review |
-| `a40b15cd65335e30006f14582a0a1173d384f8c5` | `test_100_mbps_peak_fits_mpp_at_start_and_after_live_change`: at 100 Mbps the calculated peak fell from 106250000 to 104857599 bits per second. | hardware-independent | pending | needs-human-review |
-| `ec1364dd83b677e0b79d916d495e53bbb2d1e74d` | `test_explicit_peak_is_limited_only_at_mpp`: the property kept the requested peak. Only MPP received the capped value. | hardware-independent | pending | needs-human-review |
-| `57e2c600350a9b60fb7cd85222e4d11445ad510c` | `check_input_waits`: repeated refusals outlasted three seconds. They now fail after two seconds without progress or stop on flush. | hardware-independent | pending | needs-human-review |
-| `37739e049efa49dcf976094aa8e76b2f72a6e047` | `check_drain_wait` and `check_push_pause`: a lost end marker now times out. A five-second downstream pause still passes. | hardware-independent | pending | needs-human-review |
-| `ef7288b541e1a3dbf1debf091046bbf9da5333d2` | `check_picture_eos`: the last picture was missing. It now arrives once before the stream ends. | hardware-independent | pending | needs-human-review |
-| `ab4e1cc436d4f0203bd6227aa9fe974a7befd18c` | `check_close_timestamps`: a picture was off by 3 ms. The nearest timestamp within 5 ms now wins. | hardware-independent | pending | needs-human-review |
-| `68cb5259deb9f290ea10583f8f11ab8ffa1151c5` | `check_group_detach`: the allocator was gone at detach. It now survives until the group is detached. | hardware-independent | pending | needs-human-review |
-| `a40c9cb8c34bdc0de663bf99dc44190390396cde` | `check_rejected_compression`: rejected AFBC and RFBC formats no longer retain output state. | hardware-independent | pending | needs-human-review |
-| `c7e3165184eacdae071d0452bb7763806d0d450a` | `check_hd_round_trip`: scaling stayed on after the source returned to 1080p. Direct delivery now resumes. | hardware-independent | pending | needs-human-review |
-| `06099fe493ac619cf433f295c3481e466223023d` | `check_output_failure`: rejected size changes and hard output failures now report a decode error instead of going silent. | hardware-independent | pending | needs-human-review |
-| `7fe95acfd6165985b3e3da0438d3355397f396d4` | `check_failed_format_drain`: a failed drain used to accept new caps. It now preserves the old format for retry. | hardware-independent | pending | needs-human-review |
-| `658e2ef4aa5a4e83a46d1b51e0ee5080666c7a50` | `check_flush_at_shutdown_handoff`: a flush during shutdown now cancels the wait instead of timing out. | hardware-independent | pending | needs-human-review |
-| `f956e9beb00241947d596434781052a0a33d975f` | `check_combined_drain_deadline`: sending and waiting for the end marker now share two seconds instead of taking 3.5 seconds. | hardware-independent | pending | needs-human-review |
-| `59517257b32d5e7350ade3e55191f10499e8d2a0` | `check_flush_after_admission`: an active flush now prevents all three inputs from reaching MPP instead of retrying them. | hardware-independent | pending | needs-human-review |
-| `68eddbcf69b7859b7990fd9fdcbfd15665b551c8` | `test_pad_flush_cancels_full_window`: two flush cycles finished with a full queue. | hardware-independent | pending | needs-human-review |
-| `6b82f4fef7b30b95050e00e7c43cc5597da416f3` | `test_stop_never_pushes_converted_input`: cancelled input sent no raw pixels. | hardware-independent | pending | needs-human-review |
-| `ec60f00066e132fe3f92aab050c0eb94b01700cd` | `test_refused_settings_keep_packet_times`: after a refused setting the next packet kept its own timestamp. | hardware-independent | pending | needs-human-review |
-| `4b0d5d2a9154ef24735393715d6e488ed0eac9fd` | `test_stride_switch_drains_queued_imports`: the first picture kept its stride of 320 instead of using 352. | hardware-independent | pending | needs-human-review |
-| `e7ffb91b09262cc73245b9fa56d35d3ed86407d2` | `test_late_caps_cannot_restart` and `test_late_flush_cannot_restart`: neither event restarted output during stop. | hardware-independent | pending | needs-human-review |
-| `fc87ac6d3aa843595370666b28f08de43a9be048` | `test_silent_chip` and `test_refusing_chip`: silence and repeated refusals gave one error after two seconds of pending work. | hardware-independent | pending | needs-human-review |
-| `c1bb6937784d9141a640ba66e34c5d14615854b2` | `test_restart_restores_settings` and `test_failed_send_restart`: the encoder restored accepted settings or reported failure. | hardware-independent | pending | needs-human-review |
-| `40e22587848657e054127dd9d0281f0ce9830496` | `test_reset_first_poll_miss_does_not_cross_segments` and `test_unresolved_reset_blocks_new_input`: a late packet could not enter the next segment. | hardware-independent | pending | needs-human-review |
-| `7315a29bfa489d3b1d141969c0e802b47f71f00a` | `test_flush_during_property_apply`: a flush during a settings change returned flushing instead of a hard error. | hardware-independent | pending | needs-human-review |
-| `3b588c5b067357339624019971ba28f8b69969da` | `test_header_retry` and `test_sei_retry`: refused settings got a second attempt. | hardware-independent | pending | needs-human-review |
-| `c47b4868848c2469cee5d983d5011aceb4206c0f` | `test_pending_layers_survive_restart` and `test_refused_size_stays_pending`: the encoder retried pending layer and size changes. | hardware-independent | pending | needs-human-review |
-| `07201dc9c52452a0faebf642a375ac8a57d0cce7` | `check_jpeg_interrupted_stop`: each attached packet was released once across 20 interrupted stops. | hardware-independent | pending | needs-human-review |
-| `d3c3dcc74739f8a00beb8e72018cf6cfbafa749d` | `check_jpeg_waits` and `check_jpeg_handoff`: repeated input refusals timed out. A flush cancelled the wait or shutdown. | hardware-independent | pending | needs-human-review |
-| `64f85eab1fff89d675186b442cab3d4c6c42bac5` | `check_jpeg_slow_stop`: the decoder collected both delayed pictures before destroying the context. | hardware-independent | pending | needs-human-review |
-| `bc614d911c934b472e4054e9796451ee4418a108` | `check_output_failure` and `check_jpeg_task_failure`: a failed poll, dequeue or task return raised a decode error. | hardware-independent | pending | needs-human-review |
-| `0a5d8892336130b034c22c49a65dea085d295a57` | `check_jpeg_round_trip`: both NV12 and NV16 returned to direct output after scaling. | hardware-independent | pending | needs-human-review |
-| `9c7a299039895f27c8df652635302c8bad04e457` | `test_h264_strict_profile_peers`: strict peers accepted `main` and `high`. | hardware-independent | pending | needs-human-review |
-| `beb9b5281aee688b1e1ffd6cdf164016ece4597d` | `test_h264_baseline_matches_constrained_peer`: baseline negotiated `constrained-baseline`. | hardware-independent | pending | needs-human-review |
-| `4bc3548116dbabe1aac3cbdfc8d9521f2196f243` | `test_h264_auto_level_only_rises_until_new_format`: a bitrate increase raised the level. A decrease kept it. | hardware-independent | pending | needs-human-review |
-| `3f75ad47af56c5a70a7a1ebb0847096536543c81` | `test_h265_level_counts_coded_samples_and_axis_limits`: padding and each dimension counted toward the level. | hardware-independent | pending | needs-human-review |
-| `0933bcb0fc5383db5a35050bfaf07978713dd7c1` | `test_first_resized_picture_has_new_level`: H.264 and H.265 used the new level on the first resized picture. | hardware-independent | pending | needs-human-review |
-| `c75495092b7f99db8d4c3d2aa20cd16b4911c85a` | `test_h264_auto_level_checks_coded_width` and `test_h264_auto_level_checks_coded_height`: either side could raise the level. | hardware-independent | pending | needs-human-review |
-| `c84826ba495ec3a7355e8b9872072c7aea5e4a59` | `check_video_drop_reasons`: errors, discard flags, missing buffers and unmatched timestamps had separate counts. | hardware-independent | pending | needs-human-review |
-| `438ba0219bfb019cdf7da4f7f3a90d6c5251a748` | `check_video_compression`: the decoder skipped compressed output for rotation, scaling, cropping and format conversion. | hardware-independent | pending | needs-human-review |
-| `0286c70be9ba70f9cb5350dcf2a78b37a144e854` | `check_video_damage_policy`: `ignore-error` kept marked pictures, including the last one, but never a missing buffer. | hardware-independent | pending | needs-human-review |
-| `22d36427fa0d5835e9bc6d987cdb755cc2f06bc2` | `check_auto_ten_bit`: disabling packed 10-bit output selected linear NV12 instead of AFBC. | hardware-independent | pending | needs-human-review |
-| `94f39a786d9f661c918b9f6ab11982294582fbe0` | `check_auto_compression`: a switch to monochrome cleared the previous AFBC request. | hardware-independent | pending | needs-human-review |
-| `8141a1f2b6992ae2104ba1342d5689da6cafee2e` | `rockchipmpp camera formats through rgaconvert`: four input formats, six sizes and three rates passed, plus live size changes. | hardware-independent | test only | needs-human-review |
-| `2ca010ffb301a5df2fb32a9ced669587a649691d` | `rockchipmpp camera formats through rgaconvert` (`wait_for_camera`): H.264 resumed after 2.5 seconds without input or a bus error. | hardware-independent | test only | needs-human-review |
-| `72d0a075fe79534309f99a6c41ee1092276c3b69` | `test_stuck_setting` and `test_stuck_key_frame`: the encoder reported one error while the call was blocked. A late return did not resume encoding. | hardware-independent | pending | needs-human-review |
-| `f6da257190597b0742a6f63408ab44774197d51d` | `test_flush_poll_error_allows_new_segment`: with no pictures outstanding, five pictures passed after a flush poll error. | hardware-independent | pending | needs-human-review |
-| `9689dd3d0d77cf9fae1bfd27849ddb4830447c09` | `test_stride_drain_survives_temporary_backpressure` and `test_stride_drain_limits_silence_after_submission`: a short delay passed. Two seconds without progress failed. | hardware-independent | pending | needs-human-review |
-| `7c226480208e0914c33c6b7aa6d5244eefc1ed40` | `test_unadmitted_generation_keeps_settings_pending`: all four encoders waited for flush completion before applying settings. | hardware-independent | pending | needs-human-review |
-| `3f353c590dfcc2c009427c6a398fafd67e4fb9da` | `check_stuck_drain_reports_before_reset`: one decode error arrived before the blocked reset returned. | hardware-independent | pending | needs-human-review |
-| `f029f3119a46e6b1d4d651781ef4edf33cd4ec3e` | `check_outdated_frames_are_logged`: the decoder named each older input it dropped. | hardware-independent | pending | needs-human-review |
-| `303ceaf3fd4d436303036b5c748876926619fcbb` | `check_refused_input_reports_once`: a failed output call after input refusal did not send a second error. | hardware-independent | pending | needs-human-review |
+| `95c545474c5b56f7874cbebec923cff28e923daa` | `rockchipmpp decoder dmabuf caps and pending-frame bound`: ThreadSanitizer caught a race during packet submission. The synchronized run passed. | hardware-independent | Build Check `52885947023` | confirmed |
+| `f250a32ead6918bf6d81f0c497c40e5140c32ef4` | `rkximage modifier mask`: shifting by 31 failed. The 64-bit mask passed all 16 cases. | hardware-independent | not linked to MPP | confirmed |
+| `e40667c62e92276feee72473bceaec395770d12d` | `rkximage aspect ratio`: with aspect preservation off, the image filled 1920 pixels instead of 1440. | hardware-independent | not linked to MPP | confirmed |
+| `34b00dbbde49261b95a3047e3be0f9140fdd5283` | `test_custom_resize_keeps_sampled_rectangle`: a live edit mixed positions. The frame now keeps its original rectangle. | hardware-independent | Build Check `52885947023` | confirmed |
+| `2b0f978c61477eb6137b1c81b7651497b97ba9f4` | `test_remove_inset_before_and_after_layout_read`: removal blocked before the layout fix. Both cases already passed when this test was added. | hardware-independent | test only | confirmed |
+| `6ec1cb9f02aa20dce25b23acb08ea42bceaf25a6` | `test_live_move_keeps_geometry_and_blend_order`: a change in blend order now starts on the next frame. | hardware-independent | Build Check `52885947023` | confirmed |
+| `03160b1a3bd75faae4e155285eebadf2fdae9133` | `test_inset_alpha_reaches_improcess_destination`: the middle value was 0 instead of 128. All three values passed. | hardware-independent | Build Check `52885947023` | confirmed |
+| `37b2eb8a69b606e55f663aace5d18fd6f0a34c11` | `test_system_memory_alignment_warning_preserves_conversion`: ten misaligned inputs gave one warning and kept their addresses. | hardware-independent | Build Check `52885947023` | confirmed |
+| `15a5d1359fb7229e128f844b30522cc6b9a42eae` | `test_disabled_rga_does_not_acquire_default_backend`: disabling RGA avoided opening the backend. | hardware-independent | Build Check `52885947023` | confirmed |
+| `adb0d95f2bff5698577acacfd7f1e95f25807d75` | `test_disabled_rga_does_not_acquire_default_backend`: disabled RGA gave no alignment warning. | hardware-independent | Build Check `52885947023` | confirmed |
+| `abfb8b34640e91460479c95a656d85dc55e7c9b6` | `test_mpp_rates_preserve_caps_across_live_bitrate_changes`: MPP got 1978/33 while caps kept 60000/1001. | hardware-independent | Build Check `52885947023` | confirmed |
+| `ed163f8f0cb9d3db91a0df02bbd520f2b3124e56` | `test_anti_flicker_fallback_is_cached_per_encoder` and `test_refusing_both_anti_flicker_names_blocks_start`: either name worked. Refusing both blocked startup. | hardware-independent | Build Check `52885947023` | confirmed |
+| `a40b15cd65335e30006f14582a0a1173d384f8c5` | `test_100_mbps_peak_fits_mpp_at_start_and_after_live_change`: at 100 Mbps the calculated peak fell from 106250000 to 104857599 bits per second. | hardware-independent | Build Check `52885947023` | confirmed |
+| `ec1364dd83b677e0b79d916d495e53bbb2d1e74d` | `test_explicit_peak_is_limited_only_at_mpp`: the property kept the requested peak. Only MPP received the capped value. | hardware-independent | Build Check `52885947023` | confirmed |
+| `57e2c600350a9b60fb7cd85222e4d11445ad510c` | `check_input_waits`: repeated refusals outlasted three seconds. They now fail after two seconds without progress or stop on flush. | hardware-independent | Build Check `52885947023` | confirmed |
+| `37739e049efa49dcf976094aa8e76b2f72a6e047` | `check_drain_wait` and `check_push_pause`: a lost end marker now times out. A five-second downstream pause still passes. | hardware-independent | Build Check `52885947023` | confirmed |
+| `ef7288b541e1a3dbf1debf091046bbf9da5333d2` | `check_picture_eos`: the last picture was missing. It now arrives once before the stream ends. | hardware-independent | Build Check `52885947023` | confirmed |
+| `ab4e1cc436d4f0203bd6227aa9fe974a7befd18c` | `check_close_timestamps`: a picture was off by 3 ms. The nearest timestamp within 5 ms now wins. | hardware-independent | Build Check `52885947023` | confirmed |
+| `68cb5259deb9f290ea10583f8f11ab8ffa1151c5` | `check_group_detach`: the allocator was gone at detach. It now survives until the group is detached. | hardware-independent | Build Check `52885947023` | confirmed |
+| `a40c9cb8c34bdc0de663bf99dc44190390396cde` | `check_rejected_compression`: rejected AFBC and RFBC formats no longer retain output state. | hardware-independent | Build Check `52885947023` | confirmed |
+| `c7e3165184eacdae071d0452bb7763806d0d450a` | `check_hd_round_trip`: scaling stayed on after the source returned to 1080p. Direct delivery now resumes. | hardware-independent | Build Check `52885947023` | confirmed |
+| `06099fe493ac619cf433f295c3481e466223023d` | `check_output_failure`: rejected size changes and hard output failures now report a decode error instead of going silent. | hardware-independent | Build Check `52885947023` | confirmed |
+| `7fe95acfd6165985b3e3da0438d3355397f396d4` | `check_failed_format_drain`: a failed drain used to accept new caps. It now preserves the old format for retry. | hardware-independent | Build Check `52885947023` | confirmed |
+| `658e2ef4aa5a4e83a46d1b51e0ee5080666c7a50` | `check_flush_at_shutdown_handoff`: a flush during shutdown now cancels the wait instead of timing out. | hardware-independent | Build Check `52885947023` | confirmed |
+| `f956e9beb00241947d596434781052a0a33d975f` | `check_combined_drain_deadline`: sending and waiting for the end marker now share two seconds instead of taking 3.5 seconds. | hardware-independent | Build Check `52885947023` | confirmed |
+| `59517257b32d5e7350ade3e55191f10499e8d2a0` | `check_flush_after_admission`: an active flush now prevents all three inputs from reaching MPP instead of retrying them. | hardware-independent | Build Check `52885947023` | confirmed |
+| `68eddbcf69b7859b7990fd9fdcbfd15665b551c8` | `test_pad_flush_cancels_full_window`: two flush cycles finished with a full queue. | hardware-independent | Build Check `52885947023` | confirmed |
+| `6b82f4fef7b30b95050e00e7c43cc5597da416f3` | `test_stop_never_pushes_converted_input`: cancelled input sent no raw pixels. | hardware-independent | Build Check `52885947023` | confirmed |
+| `ec60f00066e132fe3f92aab050c0eb94b01700cd` | `test_refused_settings_keep_packet_times`: after a refused setting the next packet kept its own timestamp. | hardware-independent | Build Check `52885947023` | confirmed |
+| `4b0d5d2a9154ef24735393715d6e488ed0eac9fd` | `test_stride_switch_drains_queued_imports`: the first picture kept its stride of 320 instead of using 352. | hardware-independent | Build Check `52885947023` | confirmed |
+| `e7ffb91b09262cc73245b9fa56d35d3ed86407d2` | `test_late_caps_cannot_restart` and `test_late_flush_cannot_restart`: neither event restarted output during stop. | hardware-independent | Build Check `52885947023` | confirmed |
+| `fc87ac6d3aa843595370666b28f08de43a9be048` | `test_silent_chip` and `test_refusing_chip`: silence and repeated refusals gave one error after two seconds of pending work. | hardware-independent | Build Check `52885947023` | confirmed |
+| `c1bb6937784d9141a640ba66e34c5d14615854b2` | `test_restart_restores_settings` and `test_failed_send_restart`: the encoder restored accepted settings or reported failure. | hardware-independent | Build Check `52885947023` | confirmed |
+| `40e22587848657e054127dd9d0281f0ce9830496` | `test_reset_first_poll_miss_does_not_cross_segments` and `test_unresolved_reset_blocks_new_input`: a late packet could not enter the next segment. | hardware-independent | Build Check `52885947023` | confirmed |
+| `7315a29bfa489d3b1d141969c0e802b47f71f00a` | `test_flush_during_property_apply`: a flush during a settings change returned flushing instead of a hard error. | hardware-independent | Build Check `52885947023` | confirmed |
+| `3b588c5b067357339624019971ba28f8b69969da` | `test_header_retry` and `test_sei_retry`: refused settings got a second attempt. | hardware-independent | Build Check `52885947023` | confirmed |
+| `c47b4868848c2469cee5d983d5011aceb4206c0f` | `test_pending_layers_survive_restart` and `test_refused_size_stays_pending`: the encoder retried pending layer and size changes. | hardware-independent | Build Check `52885947023` | confirmed |
+| `07201dc9c52452a0faebf642a375ac8a57d0cce7` | `check_jpeg_interrupted_stop`: each attached packet was released once across 20 interrupted stops. | hardware-independent | Build Check `52885947023` | confirmed |
+| `d3c3dcc74739f8a00beb8e72018cf6cfbafa749d` | `check_jpeg_waits` and `check_jpeg_handoff`: repeated input refusals timed out. A flush cancelled the wait or shutdown. | hardware-independent | Build Check `52885947023` | confirmed |
+| `64f85eab1fff89d675186b442cab3d4c6c42bac5` | `check_jpeg_slow_stop`: the decoder collected both delayed pictures before destroying the context. | hardware-independent | Build Check `52885947023` | confirmed |
+| `bc614d911c934b472e4054e9796451ee4418a108` | `check_output_failure` and `check_jpeg_task_failure`: a failed poll, dequeue or task return raised a decode error. | hardware-independent | Build Check `52885947023` | confirmed |
+| `0a5d8892336130b034c22c49a65dea085d295a57` | `check_jpeg_round_trip`: both NV12 and NV16 returned to direct output after scaling. | hardware-independent | Build Check `52885947023` | confirmed |
+| `9c7a299039895f27c8df652635302c8bad04e457` | `test_h264_strict_profile_peers`: strict peers accepted `main` and `high`. | hardware-independent | Build Check `52885947023` | confirmed |
+| `beb9b5281aee688b1e1ffd6cdf164016ece4597d` | `test_h264_baseline_matches_constrained_peer`: baseline negotiated `constrained-baseline`. | hardware-independent | Build Check `52885947023` | confirmed |
+| `4bc3548116dbabe1aac3cbdfc8d9521f2196f243` | `test_h264_auto_level_only_rises_until_new_format`: a bitrate increase raised the level. A decrease kept it. | hardware-independent | Build Check `52885947023` | confirmed |
+| `3f75ad47af56c5a70a7a1ebb0847096536543c81` | `test_h265_level_counts_coded_samples_and_axis_limits`: padding and each dimension counted toward the level. | hardware-independent | Build Check `52885947023` | confirmed |
+| `0933bcb0fc5383db5a35050bfaf07978713dd7c1` | `test_first_resized_picture_has_new_level`: H.264 and H.265 used the new level on the first resized picture. | hardware-independent | Build Check `52885947023` | confirmed |
+| `c75495092b7f99db8d4c3d2aa20cd16b4911c85a` | `test_h264_auto_level_checks_coded_width` and `test_h264_auto_level_checks_coded_height`: either side could raise the level. | hardware-independent | Build Check `52885947023` | confirmed |
+| `c84826ba495ec3a7355e8b9872072c7aea5e4a59` | `check_video_drop_reasons`: errors, discard flags, missing buffers and unmatched timestamps had separate counts. | hardware-independent | Build Check `52885947023` | confirmed |
+| `438ba0219bfb019cdf7da4f7f3a90d6c5251a748` | `check_video_compression`: the decoder skipped compressed output for rotation, scaling, cropping and format conversion. | hardware-independent | Build Check `52885947023` | confirmed |
+| `0286c70be9ba70f9cb5350dcf2a78b37a144e854` | `check_video_damage_policy`: `ignore-error` kept marked pictures, including the last one, but never a missing buffer. | hardware-independent | Build Check `52885947023` | confirmed |
+| `22d36427fa0d5835e9bc6d987cdb755cc2f06bc2` | `check_auto_ten_bit`: disabling packed 10-bit output selected linear NV12 instead of AFBC. | hardware-independent | Build Check `52885947023` | confirmed |
+| `94f39a786d9f661c918b9f6ab11982294582fbe0` | `check_auto_compression`: a switch to monochrome cleared the previous AFBC request. | hardware-independent | Build Check `52885947023` | confirmed |
+| `8141a1f2b6992ae2104ba1342d5689da6cafee2e` | `rockchipmpp camera formats through rgaconvert`: four input formats, six sizes and three rates passed, plus live size changes. | hardware-independent | test only | confirmed |
+| `2ca010ffb301a5df2fb32a9ced669587a649691d` | `rockchipmpp camera formats through rgaconvert` (`wait_for_camera`): H.264 resumed after 2.5 seconds without input or a bus error. | hardware-independent | test only | confirmed |
+| `72d0a075fe79534309f99a6c41ee1092276c3b69` | `test_stuck_setting` and `test_stuck_key_frame`: the encoder reported one error while the call was blocked. A late return did not resume encoding. | hardware-independent | Build Check `52885947023` | confirmed |
+| `f6da257190597b0742a6f63408ab44774197d51d` | `test_flush_poll_error_allows_new_segment`: with no pictures outstanding, five pictures passed after a flush poll error. | hardware-independent | Build Check `52885947023` | confirmed |
+| `9689dd3d0d77cf9fae1bfd27849ddb4830447c09` | `test_stride_drain_survives_temporary_backpressure` and `test_stride_drain_limits_silence_after_submission`: a short delay passed. Two seconds without progress failed. | hardware-independent | Build Check `52885947023` | confirmed |
+| `7c226480208e0914c33c6b7aa6d5244eefc1ed40` | `test_unadmitted_generation_keeps_settings_pending`: all four encoders waited for flush completion before applying settings. | hardware-independent | Build Check `52885947023` | confirmed |
+| `3f353c590dfcc2c009427c6a398fafd67e4fb9da` | `check_stuck_drain_reports_before_reset`: one decode error arrived before the blocked reset returned. | hardware-independent | Build Check `52885947023` | confirmed |
+| `f029f3119a46e6b1d4d651781ef4edf33cd4ec3e` | `check_outdated_frames_are_logged`: the decoder named each older input it dropped. | hardware-independent | Build Check `52885947023` | confirmed |
+| `303ceaf3fd4d436303036b5c748876926619fcbb` | `check_refused_input_reports_once`: a failed output call after input refusal did not send a second error. | hardware-independent | Build Check `52885947023` | confirmed |
 | `faf0b00127d2c937d1c4d1cb52a0ec218c90d64d` | `check_flush_during_expired_input_retry` and `check_jpeg_handoff`: flushing cancelled a retry and a JPEG drain. | hardware-independent | test only | needs-human-review |
-| `eac36a2736e86eae71b6cd5d84f3212d0028190f` | `test_system_memory_alignment_warning_preserves_conversion`: the test used the normal conversion path with a substitute RGA backend. | hardware-independent | pending | needs-human-review |
-| `7889b51f370c9b8e8e7bd4c5f70f77695727d852` | `rkximage modifier mask` and `rkximage aspect ratio` ran under the address checker. | hardware-independent | CI only | needs-human-review |
-| `a7ae3bfb53cd077c9cda0a9e24a288420f7f2d07` | `check_rkximage` in `ci/tsan-harness.test.sh` rejected missing, wrong and duplicate passes. | hardware-independent | CI only | needs-human-review |
-| `6771756dab68b5e807685c10228121da4bc948a2` | `ci/tsan-glib.test.sh` checked the loaded GLib version and instrumentation. It did not test download retries. | hardware-independent | CI only | needs-human-review |
-| `f8635d0dbe31b27406d63e31f484bb22f946a978` | `ci/tsan-harness.test.sh` checked both groups of the 52-case harness and rejected reordered results. | hardware-independent | CI only | needs-human-review |
-| `025de30f62557dda540f194fa54e208e14234eb6` | `ci/tsan-harness.test.sh` checked both stall groups and rejected missing or repeated cases. | hardware-independent | CI only | needs-human-review |
+| `eac36a2736e86eae71b6cd5d84f3212d0028190f` | `test_system_memory_alignment_warning_preserves_conversion`: the test used the normal conversion path with a substitute RGA backend. | hardware-independent | Build Check `52885947023` | confirmed |
+| `7889b51f370c9b8e8e7bd4c5f70f77695727d852` | `rkximage modifier mask` and `rkximage aspect ratio` ran under the address checker. | hardware-independent | CI only | confirmed |
+| `a7ae3bfb53cd077c9cda0a9e24a288420f7f2d07` | `check_rkximage` in `ci/tsan-harness.test.sh` rejected missing, wrong and duplicate passes. | hardware-independent | CI only | confirmed |
+| `6771756dab68b5e807685c10228121da4bc948a2` | `ci/tsan-glib.test.sh` checked the loaded GLib version and instrumentation. It did not test download retries. | hardware-independent | CI only | confirmed |
+| `f8635d0dbe31b27406d63e31f484bb22f946a978` | `ci/tsan-harness.test.sh` checked both groups of the 52-case harness and rejected reordered results. | hardware-independent | CI only | confirmed |
+| `025de30f62557dda540f194fa54e208e14234eb6` | `ci/tsan-harness.test.sh` checked both stall groups and rejected missing or repeated cases. | hardware-independent | CI only | confirmed |
 
 ### Preserve JPEG input poll and dequeue statuses
 
