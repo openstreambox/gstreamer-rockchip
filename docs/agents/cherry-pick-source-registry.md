@@ -21,6 +21,9 @@ earlier sources are:
 | kelvinlawson `44578bd` | Adapted into codec-aware no-output decoder accounting; broad size/PTS heuristics were rejected in review. |
 | JeffyCN `31ee8bd` | `SKIP-ALREADY-PRESENT`; stride semantics remain board-gated. |
 | radxa-pkg `3ccc1e3` | Rejected: packaging wrapper for already-present `31ee8bd`, no source delta. |
+| 03vmate `ecb4bc17447c1a6694ee16ee74eae36fbf546642` | Adapted the 64-bit DRM modifier mask for `rkximagesink` and checked the index before shifting. |
+| vibenomics `6bf987211b8b189b987441f4da4f4db996ea1145` | Take only the decoder drop reasons and counters, not the display changes. |
+| deviceio `a6fd41a1f8c7137126c1858ca0147f3c1a01c451` | Take only the H.265 level checks for padded size, width and height. |
 
 See the [fix audit](../fix-audit.md) for earlier tests and review evidence.
 

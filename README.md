@@ -63,7 +63,11 @@ The runtime retains `librga.so.2` and provides `librga2 (= 2.2.0)`. The plugin
 package therefore keeps its `librga2` virtual dependency, also allowing the
 legacy Radxa runtime for rollback; it does not depend on the provider's new name.
 
-The two required Build Check lanes deliberately use different RGA inputs:
+For code changes, Build Check also requires two native arm64 jobs on Trixie.
+`asan` checks for memory errors, leaks and undefined behavior. `tsan` checks
+for data races. Both cover the MPP and RGA plugins.
+
+The two package builds use different RGA inputs:
 
 | Build environment | RGA runtime / headers | What a green result proves |
 |---|---|---|

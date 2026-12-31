@@ -64,6 +64,8 @@ a stuck call yet.
 Final reset closes input until the next successful start. Late caps and flush
 completion cannot reopen the output task while the pads are still active.
 
+Unlike the encoder, the decoder can accept input before the flush callback runs, and late caps or a flush can reopen input after final stop.
+
 ## Stride changes [EXISTS, host regression]
 
 An imported picture with a new stride drains queued and submitted pictures
