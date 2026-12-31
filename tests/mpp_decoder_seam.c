@@ -16,6 +16,7 @@
 #include <gst/video/gstvideodecoder.h>
 #include <gst/video/video.h>
 #include <rockchip/rk_mpi.h>
+#include <stdio.h>
 #include <stdarg.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
@@ -2512,7 +2513,11 @@ start_jpeg (gboolean yuv422, gint width)
   mpp_mock_dec_arm (DEC_WIDTH, DEC_HEIGHT);
   mpp_mock_dec_set_frame_format (yuv422 ? MPP_FMT_YUV422SP : MPP_FMT_YUV420SP);
   h = gst_harness_new ("mppjpegdec");
+#ifdef HAVE_RGA
   g_object_set (h->element, "width", width, NULL);
+#else
+  (void) width;
+#endif
   gst_harness_set_src_caps_str (h, yuv422 ? JPEG_CAPS ",format=Y42B" :
       JPEG_CAPS ",format=I420");
   return h;
@@ -2688,6 +2693,7 @@ check_jpeg_late_output (void)
   stop_decoder (h);
 }
 
+#ifdef HAVE_RGA
 static void
 check_jpeg_interrupted_stop (void)
 {
@@ -2723,6 +2729,7 @@ check_jpeg_interrupted_stop (void)
   }
   g_print ("JPEG: 20 interrupted stops and one withheld pair released once\n");
 }
+#endif
 
 static gint late_polls;
 
@@ -2827,6 +2834,7 @@ check_output_failure (GstHarness * h, gboolean ready)
 }
 
 /* Only the middle size needs the 2D converter. */
+#ifdef HAVE_RGA
 static void
 check_jpeg_round_trip (gboolean yuv422)
 {
@@ -2878,6 +2886,7 @@ check_jpeg_round_trip (gboolean yuv422)
   g_async_queue_unref (pictures);
   stop_decoder (h);
 }
+#endif
 
 static guint dequeue_calls, returned_tasks;
 static gboolean refuse_task_return;
@@ -3702,14 +3711,18 @@ main (int argc, char **argv)
   }
 
   if (argc == 2 && !strcmp (argv[1], "jpeg")) {
+#ifdef HAVE_RGA
     mpp_mock_rga_set_enabled (TRUE);
     /* First: the converter remembers format pairs that failed, as below. */
     check_jpeg_round_trip (FALSE);
     check_jpeg_round_trip (TRUE);
+#endif
     check_jpeg_last_picture (finish_decoder_thread, 500);
     check_jpeg_last_picture (change_format_thread, 1500);
     check_jpeg_late_output ();
+#ifdef HAVE_RGA
     check_jpeg_interrupted_stop ();
+#endif
     check_jpeg_slow_stop ();
     check_poll_during_flush (start_jpeg (FALSE, DEC_WIDTH));
     check_output_failure (start_jpeg (FALSE, DEC_WIDTH), FALSE);
