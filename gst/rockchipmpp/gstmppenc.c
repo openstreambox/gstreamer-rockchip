@@ -1608,7 +1608,9 @@ gst_mpp_enc_reset (GstVideoEncoder * encoder, gboolean drain, gboolean final)
    * flushing without draining and discard an EOS packet in that window. */
   self->draining = TRUE;
   /* Flush and stop reserve half their budget for packets released by reset. */
-  self->drain_limit = drain ? MPP_ENC_LIVE_NO_PROGRESS_US :
+  /* EOS reserves the reset poll and scheduler slack inside its two seconds. */
+  self->drain_limit = drain ? MPP_ENC_LIVE_NO_PROGRESS_US -
+      MPP_ENC_DRAIN_NO_PROGRESS_US :
       MPP_ENC_DRAIN_NO_PROGRESS_US / 2;
   self->drain_deadline = g_get_monotonic_time () + self->drain_limit;
 
