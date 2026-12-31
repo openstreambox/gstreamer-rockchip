@@ -3077,6 +3077,73 @@ check_auto_ten_bit (gboolean is422, gboolean linear)
 }
 
 static void
+check_auto_compression (gboolean disable420, gboolean disable422)
+{
+  const gboolean supports420 =
+      gst_video_format_from_string ("NV12_10LE40") != GST_VIDEO_FORMAT_UNKNOWN;
+  const gboolean supports422 =
+      gst_video_format_from_string ("NV16_10LE40") != GST_VIDEO_FORMAT_UNKNOWN;
+  const gboolean packed420 = supports420 && !disable420;
+  const gboolean packed422 = supports422 && !disable422;
+  const struct
+  {
+    const gchar *fields;
+    gboolean compressed;
+  } cases[] = {
+    {"chroma-format=4:0:0,bit-depth-luma=(uint)8,bit-depth-chroma=(uint)0",
+        FALSE},
+    {"chroma-format=4:0:0,bit-depth-luma=10", FALSE},
+    {"chroma-format=4:0:0", FALSE},
+    {"chroma-format=4:2:0,bit-depth-luma=8", TRUE},
+    {"chroma-format=4:2:2,bit-depth-luma=8", TRUE},
+    {"chroma-format=4:4:4,bit-depth-luma=8", TRUE},
+    {"chroma-format=4:4:4,bit-depth-luma=10", TRUE},
+    {"chroma-format=4:2:0,bit-depth-luma=10", packed420},
+    {"chroma-format=4:2:2,bit-depth-chroma=(uint)10", packed422},
+    {"chroma-format=4:2:0,bit-depth=10", packed420},
+    {"chroma-format=4:2:0", !(supports420 && disable420)},
+    {"chroma-format=4:2:2", !(supports422 && disable422)},
+    {"chroma-format=4:4:4", TRUE},
+    {"chroma-format=4:2:0,bit-depth-luma=8,bit-depth-chroma=10", FALSE},
+    {"chroma-format=4:2:0,bit-depth-luma=9", FALSE},
+    {"chroma-format=4:2:2,bit-depth-luma=12", FALSE},
+    {"chroma-format=4:4:4,bit-depth-luma=16", FALSE},
+    {"chroma-format=4:1:1,bit-depth-luma=8", FALSE},
+    {"bit-depth-luma=10", packed420 && packed422},
+    {"bit-depth-luma=8", TRUE},
+    {"bit-depth-luma=0", FALSE},
+    {"bit-depth-luma=(string)8", FALSE},
+  };
+  guint i;
+
+  for (i = 0; i < G_N_ELEMENTS (cases); i++) {
+    GstHarness *h = gst_harness_new ("mppvideodec");
+    gchar *caps = g_strconcat (H265_BYTE_STREAM_CAPS ",", cases[i].fields, NULL);
+
+    mpp_mock_dec_arm (DEC_WIDTH, DEC_HEIGHT);
+    g_object_set (h->element, "fbc", TRUE, NULL);
+    gst_harness_set_src_caps_str (h, caps);
+    g_free (caps);
+    g_assert_cmpint (gst_harness_push (h, make_input_buffer (0)), ==, GST_FLOW_OK);
+    g_print ("%s: requests=%u\n", cases[i].fields,
+        mpp_mock_dec_format_requests ());
+    g_assert_cmpuint (mpp_mock_dec_format_requests (), ==, cases[i].compressed);
+    if (cases[i].compressed) {
+      g_assert_cmpint (mpp_mock_dec_requested_format (), ==,
+          MPP_FMT_YUV420SP | MPP_FRAME_FBC_AFBC_V2);
+      g_assert_true (wait_for_accounted_outputs (1));
+      gst_harness_set_src_caps_str (h, H265_BYTE_STREAM_CAPS
+          ",chroma-format=4:0:0,bit-depth-luma=8");
+      g_assert_cmpint (gst_harness_push (h, make_input_buffer (1)), ==,
+          GST_FLOW_OK);
+      g_assert_cmpuint (mpp_mock_dec_format_requests (), ==, 2);
+      g_assert_cmpint (mpp_mock_dec_requested_format (), ==, MPP_FMT_YUV420SP);
+    }
+    stop_decoder (h);
+  }
+}
+
+static void
 check_video_compression (void)
 {
   static const struct
@@ -3102,6 +3169,26 @@ check_video_compression (void)
     {"crop-rectangle", "<0,2,0,0>", "", 0},
     {"crop-rectangle", "<0,0,160,0>", "", 0},
     {"crop-rectangle", "<0,0,0,120>", "", 0},
+    {"crop-rectangle", "<0,0,0,0>", "", 1},
+    {"crop-rectangle", "<2,2,160,120>", "", 0},
+    {"fbc", "true", ",chroma-format=4:0:0,bit-depth-luma=8", 0},
+#ifdef HAVE_RGA
+    {"rotation", "90", "", 0},
+    {"rotation", "270", "", 0},
+    {"width", "320", "", 0},
+    {"height", "240", "", 0},
+    {"format", "NV21", "", 0},
+    {"format", "I420", "", 0},
+    {"format", "YV12", "", 0},
+    {"format", "NV61", "", 0},
+    {"format", "BGR16", "", 0},
+    {"format", "RGB", "", 0},
+    {"format", "BGR", "", 0},
+    {"format", "RGBA", "", 0},
+    {"format", "BGRA", "", 0},
+    {"format", "RGBx", "", 0},
+    {"format", "BGRx", "", 0},
+#endif
   };
   guint i;
 
@@ -3194,8 +3281,9 @@ main (int argc, char **argv)
   /* The blit the mock library provides is the legacy one. */
   g_setenv ("GST_MPP_RGA_LEGACY_BLIT", "1", TRUE);
   if (argc == 2 && g_str_has_prefix (argv[1], "auto-")) {
-    gboolean disable420 = !strcmp (argv[1], "auto-nv12-10");
-    gboolean disable422 = !strcmp (argv[1], "auto-nv16-10");
+    gboolean both = !strcmp (argv[1], "auto-both");
+    gboolean disable420 = both || !strcmp (argv[1], "auto-nv12-10");
+    gboolean disable422 = both || !strcmp (argv[1], "auto-nv16-10");
 
     g_unsetenv ("GST_MPP_DEC_DISABLE_NV12_10");
     g_unsetenv ("GST_MPP_DEC_DISABLE_NV16_10");
@@ -3206,6 +3294,7 @@ main (int argc, char **argv)
     gst_init (&argc, &argv);
     check_auto_ten_bit (FALSE, disable420);
     check_auto_ten_bit (TRUE, disable422);
+    check_auto_compression (disable420, disable422);
     goto done;
   }
   gst_init (&argc, &argv);

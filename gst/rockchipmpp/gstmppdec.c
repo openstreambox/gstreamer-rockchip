@@ -998,51 +998,69 @@ gst_mpp_dec_needs_conversion (GstMppDec * self, GstVideoFormat src,
 gboolean
 gst_mpp_dec_can_use_fbc (GstMppDec * self)
 {
+  /* Only native decoder layouts can pass through. YUV400, for example,
+   * has no Gst format here and would take the NV12 fallback. */
   static const struct
   {
     const gchar *chroma;
+    guint depth;
     MppFrameFormat format;
-  } packed[] = {
-    {"4:2:0", MPP_FMT_YUV420SP_10BIT},
-    {"4:2:2", MPP_FMT_YUV422SP_10BIT},
+  } layouts[] = {
+    {"4:2:0", 8, MPP_FMT_YUV420SP},
+    {"4:2:0", 10, MPP_FMT_YUV420SP_10BIT},
+    {"4:2:2", 8, MPP_FMT_YUV422SP},
+    {"4:2:2", 10, MPP_FMT_YUV422SP_10BIT},
+    {"4:4:4", 8, MPP_FMT_YUV444SP},
+    /* MPP's HEVC parser uses YUV444SP at both depths. */
+    {"4:4:4", 10, MPP_FMT_YUV444SP},
+  };
+  static const gchar *const fields[] = {
+    "bit-depth-luma", "bit-depth-chroma", "bit-depth"
   };
   GstStructure *caps = gst_caps_get_structure (self->input_state->caps, 0);
   const gchar *chroma = gst_structure_get_string (caps, "chroma-format");
+  gboolean matched = FALSE;
   guint i, depth = 0;
-  gint signed_depth;
 
-  if (!gst_structure_get_uint (caps, "bit-depth-luma", &depth) &&
-      gst_structure_get_int (caps, "bit-depth-luma", &signed_depth))
-    depth = signed_depth;
+  for (i = 0; i < G_N_ELEMENTS (fields); i++) {
+    guint value;
+    gint signed_value;
 
-  /* The AFBC request is NV12. A fixed target needs positive evidence of
-   * passthrough; auto must also allow for overrides on possible inputs. */
+    if (!gst_structure_has_field (caps, fields[i]))
+      continue;
+    if (!gst_structure_get_uint (caps, fields[i], &value)) {
+      if (!gst_structure_get_int (caps, fields[i], &signed_value))
+        return FALSE;
+      value = signed_value;
+    }
+    if (!value || (depth && depth != value))
+      return FALSE;
+    depth = value;
+  }
+
+  /* The control requests NV12. A fixed target needs positive evidence. */
   if (self->format != GST_VIDEO_FORMAT_UNKNOWN &&
       (depth != 8 || g_strcmp0 (chroma, "4:2:0")))
     return FALSE;
 
-  /* Zero dimensions keep any fixed size or crop linear across resizes. */
-  if (gst_mpp_dec_needs_conversion (self, GST_VIDEO_FORMAT_NV12,
-          gst_mpp_dec_output_format (self, GST_VIDEO_FORMAT_NV12), 0, 0))
-    return FALSE;
-
-  if (depth && depth != 10)
-    return TRUE;
-
-  for (i = 0; i < G_N_ELEMENTS (packed); i++) {
+  /* With partial caps every possible native layout must pass the same
+   * conversion check as an info change. Zero size allows for resizes. */
+  for (i = 0; i < G_N_ELEMENTS (layouts); i++) {
     GstVideoFormat src;
 
-    if (chroma && strcmp (chroma, packed[i].chroma))
+    if ((chroma && strcmp (chroma, layouts[i].chroma)) ||
+        (depth && depth != layouts[i].depth))
       continue;
-    src = gst_mpp_mpp_format_to_gst_format (packed[i].format);
+    src = gst_mpp_mpp_format_to_gst_format (layouts[i].format);
     /* Missing headers alone don't imply an unlabeled input is 10-bit. */
     if (src == GST_VIDEO_FORMAT_UNKNOWN && !depth)
       continue;
     if (gst_mpp_dec_needs_conversion (self, src,
             gst_mpp_dec_output_format (self, src), 0, 0))
       return FALSE;
+    matched = TRUE;
   }
-  return TRUE;
+  return matched;
 }
 
 static gboolean

@@ -204,6 +204,19 @@ gst_mpp_video_dec_startup (GstVideoDecoder * decoder)
   GstMapInfo mapinfo = { 0, };
   MppPacket mpkt;
 
+  /* Clear a reused context's old request before feeding the new headers. */
+  if (fbc || self->requested_fbc) {
+    MppFrameFormat mpp_format = MPP_FMT_YUV420SP;
+
+    if (fbc)
+      mpp_format |= MPP_FRAME_FBC_AFBC_V2;
+    if (mppdec->mpi->control (mppdec->mpp_ctx, MPP_DEC_SET_OUTPUT_FORMAT,
+            &mpp_format) == MPP_OK)
+      self->requested_fbc = fbc;
+    else if (!fbc)
+      return FALSE;
+  }
+
   /* Send extra codec data */
   if (codec_data) {
     gst_buffer_ref (codec_data);
@@ -216,19 +229,6 @@ gst_mpp_video_dec_startup (GstVideoDecoder * decoder)
     mpp_packet_deinit (&mpkt);
     gst_buffer_unmap (codec_data, &mapinfo);
     gst_buffer_unref (codec_data);
-  }
-
-  /* A caps change reuses the MPP context and its previous format request. */
-  if (fbc || self->requested_fbc) {
-    MppFrameFormat mpp_format = MPP_FMT_YUV420SP;
-
-    if (fbc)
-      mpp_format |= MPP_FRAME_FBC_AFBC_V2;
-    if (mppdec->mpi->control (mppdec->mpp_ctx, MPP_DEC_SET_OUTPUT_FORMAT,
-            &mpp_format) == MPP_OK)
-      self->requested_fbc = fbc;
-    else if (!fbc)
-      return FALSE;
   }
 
   self->poll_timeout = 0;
