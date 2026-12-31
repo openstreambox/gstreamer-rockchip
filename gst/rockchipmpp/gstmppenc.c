@@ -1608,9 +1608,7 @@ gst_mpp_enc_reset (GstVideoEncoder * encoder, gboolean drain, gboolean final)
    * flushing without draining and discard an EOS packet in that window. */
   self->draining = TRUE;
   /* Flush and stop reserve half their budget for packets released by reset. */
-  /* EOS reserves the reset poll and scheduler slack inside its two seconds. */
-  self->drain_limit = drain ? MPP_ENC_LIVE_NO_PROGRESS_US -
-      MPP_ENC_DRAIN_NO_PROGRESS_US :
+  self->drain_limit = drain ? MPP_ENC_LIVE_NO_PROGRESS_US :
       MPP_ENC_DRAIN_NO_PROGRESS_US / 2;
   self->drain_deadline = g_get_monotonic_time () + self->drain_limit;
 
@@ -2707,6 +2705,13 @@ gst_mpp_enc_loop (GstVideoEncoder * encoder)
   if (GST_MPP_ENC_FLUSHING (encoder) && GST_MPP_ENC_PENDING (encoder) &&
       !packet_progress) {
     gboolean wait_for_output = self->drain_limit == MPP_ENC_LIVE_NO_PROGRESS_US;
+
+    /* Only the send attempt above can distinguish a queued final picture
+     * from refused input. Polling alone cannot submit it. */
+    if (GST_MPP_ENC_PENDING (encoder) == (gint) g_list_length (self->frames)) {
+      g_atomic_int_set (&self->task_ret, GST_FLOW_FLUSHING);
+      goto out;
+    }
 
     do {
       g_usleep (1000);

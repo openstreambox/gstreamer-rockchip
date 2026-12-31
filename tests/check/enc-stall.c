@@ -139,6 +139,46 @@ GST_START_TEST(test_eos_delivers_late_picture_before_reset) {
 }
 GST_END_TEST
 
+static gpointer push_picture_then_eos(gpointer data) {
+  if (enc_test_push(data, 1, 30) != GST_FLOW_OK)
+    return NULL;
+  return push_eos(data);
+}
+
+GST_START_TEST(test_immediate_eos_delivers_queued_picture_before_reset) {
+  GstBus *bus = gst_bus_new();
+  GstHarness *h = live_encoder(bus);
+  GstMppEnc *enc = (GstMppEnc *)h->element;
+  GstPad *src = GST_VIDEO_ENCODER_SRC_PAD(enc);
+  gst_harness_set_drop_buffers(h, FALSE);
+  mpp_mock_enc_arm_reset_drain();
+  mpp_mock_dec_pause_next_reset();
+
+  /* Keep the output task from submitting the only picture until EOS. */
+  GST_PAD_STREAM_LOCK(src);
+  GThread *eos = g_thread_new("eos", push_picture_then_eos, h);
+  gint64 deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
+  while (!g_atomic_int_get(&enc->flushing) && g_get_monotonic_time() < deadline)
+    g_thread_yield();
+  fail_unless(g_atomic_int_get(&enc->flushing));
+  fail_unless_equals_int(mpp_mock_enc_queued_packets(), 0);
+  GST_PAD_STREAM_UNLOCK(src);
+
+  fail_unless(enc_test_wait_uint(mpp_mock_enc_queued_packets, 1));
+  fail_if(gst_bus_timed_pop_filtered(bus, 500 * GST_MSECOND, GST_MESSAGE_ERROR));
+  mpp_mock_enc_release_packets(1);
+  fail_unless(enc_test_wait_uint(mpp_mock_dec_reset_paused, 1));
+  GstBuffer *packet = gst_harness_try_pull(h);
+  mpp_mock_dec_resume_reset();
+  fail_unless(GPOINTER_TO_INT(g_thread_join(eos)));
+  fail_unless(packet, "reset started before the queued picture was delivered");
+  fail_unless_equals_uint64(GST_BUFFER_PTS(packet), GST_SECOND / 30);
+  gst_buffer_unref(packet);
+  fail_unless_equals_int(gst_harness_buffers_in_queue(h), 0);
+  stop_live_encoder(h, bus);
+}
+GST_END_TEST
+
 GST_START_TEST(test_eos_reports_stall_before_reset) {
   GstBus *bus = gst_bus_new();
   GstHarness *h = live_encoder(bus);
@@ -271,6 +311,7 @@ static Suite *enc_stall_suite(void) {
   tcase_add_test(tc, test_flush_poll_error_allows_new_segment);
   tcase_add_test(tc, test_unresolved_reset_blocks_new_input);
   tcase_add_test(tc, test_eos_delivers_late_picture_before_reset);
+  tcase_add_test(tc, test_immediate_eos_delivers_queued_picture_before_reset);
   tcase_add_test(tc, test_eos_reports_stall_before_reset);
   suite_add_tcase(suite, tc);
   return suite;
