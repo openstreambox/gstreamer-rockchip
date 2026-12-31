@@ -1633,7 +1633,8 @@ gst_mpp_enc_reset (GstVideoEncoder * encoder, gboolean drain, gboolean final)
   /* MPP can leave packets queued across reset, even after an empty poll. */
   do {
     if (gst_mpp_enc_poll_packet_locked (encoder))
-      self->drain_deadline = g_get_monotonic_time () + MPP_ENC_DRAIN_NO_PROGRESS_US;
+      self->drain_deadline =
+          g_get_monotonic_time () + MPP_ENC_DRAIN_NO_PROGRESS_US;
     else if (g_get_monotonic_time () < self->drain_deadline)
       g_usleep (1000);
   } while (self->mpi && g_get_monotonic_time () < self->drain_deadline);
@@ -1649,9 +1650,11 @@ gst_mpp_enc_reset (GstVideoEncoder * encoder, gboolean drain, gboolean final)
 
   /* Unsubmitted pictures can be cancelled. Submitted pictures still own
    * their packets: refuse reuse until a later flush collects them. */
-  outstanding = GST_MPP_ENC_PENDING (encoder) - (gint) g_list_length (self->frames);
+  outstanding =
+      GST_MPP_ENC_PENDING (encoder) - (gint) g_list_length (self->frames);
   if (self->mpi)
-    g_atomic_int_set (&self->task_ret, outstanding ? GST_FLOW_ERROR : GST_FLOW_OK);
+    g_atomic_int_set (&self->task_ret,
+        outstanding ? GST_FLOW_ERROR : GST_FLOW_OK);
 clear_queue:
   self->draining = FALSE;
   g_atomic_int_set (&self->flushing, self->stopping);
@@ -1865,7 +1868,8 @@ gst_mpp_enc_set_format (GstVideoEncoder * encoder, GstVideoCodecState * state)
   GST_MPP_ENC_PROP_UNLOCK (encoder);
 
   if (old_state) {
-    if (gst_mpp_enc_reset (encoder, TRUE, FALSE) != GST_FLOW_OK || self->stopping)
+    if (gst_mpp_enc_reset (encoder, TRUE, FALSE) != GST_FLOW_OK
+        || self->stopping)
       return FALSE;
 
     GST_MPP_ENC_PROP_LOCK (encoder);
@@ -2622,7 +2626,8 @@ gst_mpp_enc_poll_packet_locked (GstVideoEncoder * encoder)
   GST_DEBUG_OBJECT (self, "finish frame ts=%" GST_TIME_FORMAT,
       GST_TIME_ARGS (frame->pts));
 
-  g_atomic_int_set (&self->task_ret, gst_video_encoder_finish_frame (encoder, frame));
+  g_atomic_int_set (&self->task_ret, gst_video_encoder_finish_frame (encoder,
+          frame));
 
 out:
   /* finish_frame may have blocked in the downstream peer. */
@@ -2637,7 +2642,8 @@ rc_drop:
 drop:
   GST_DEBUG_OBJECT (self, "drop frame");
   gst_buffer_replace (&frame->output_buffer, NULL);
-  g_atomic_int_set (&self->task_ret, gst_video_encoder_finish_frame (encoder, frame));
+  g_atomic_int_set (&self->task_ret, gst_video_encoder_finish_frame (encoder,
+          frame));
   goto out;
 }
 
@@ -2684,7 +2690,8 @@ gst_mpp_enc_loop (GstVideoEncoder * encoder)
   if (!GST_MPP_ENC_FLUSHING (encoder) &&
       self->admitted_generation == g_atomic_int_get (&self->flush_generation) &&
       GST_MPP_ENC_PENDING (encoder) &&
-      g_get_monotonic_time () - self->last_progress >= MPP_ENC_LIVE_NO_PROGRESS_US) {
+      g_get_monotonic_time () - self->last_progress >=
+      MPP_ENC_LIVE_NO_PROGRESS_US) {
     /* Reset can itself block indefinitely on a silent context. */
     g_atomic_int_set (&self->task_ret, GST_FLOW_ERROR);
     GST_ELEMENT_ERROR (self, STREAM, ENCODE,
@@ -2710,7 +2717,8 @@ gst_mpp_enc_loop (GstVideoEncoder * encoder)
     }
   }
   if (packet_progress && self->draining)
-    self->drain_deadline = g_get_monotonic_time () + MPP_ENC_DRAIN_NO_PROGRESS_US;
+    self->drain_deadline =
+        g_get_monotonic_time () + MPP_ENC_DRAIN_NO_PROGRESS_US;
 
 out:
   if (self->task_ret != GST_FLOW_OK) {
@@ -2840,7 +2848,8 @@ flushing:
   goto drop;
 not_negotiated:
   GST_ERROR_OBJECT (self, "not negotiated");
-  ret = self->task_ret == GST_FLOW_OK ? GST_FLOW_NOT_NEGOTIATED : self->task_ret;
+  ret =
+      self->task_ret == GST_FLOW_OK ? GST_FLOW_NOT_NEGOTIATED : self->task_ret;
   goto drop;
 drop:
   /* Until submission, output_buffer holds converted pixels, not a packet. */
