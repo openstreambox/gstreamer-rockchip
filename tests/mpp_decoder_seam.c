@@ -3685,10 +3685,18 @@ main (int argc, char **argv)
     goto done;
   }
 
-  if (argc == 2 && !strcmp (argv[1], "stuck")) {
+  /* Keep the combined command for direct runs. Meson times each half. */
+  if (argc == 2 && (!strcmp (argv[1], "stuck") ||
+          !strcmp (argv[1], "stuck-drain"))) {
     check_stuck_drain_reports_before_reset ();
     check_flush_during_refused_drain ();
     check_flush_during_expired_input_retry ();
+    if (!strcmp (argv[1], "stuck-drain"))
+      goto done;
+  }
+
+  if (argc == 2 && (!strcmp (argv[1], "stuck") ||
+          !strcmp (argv[1], "stuck-input"))) {
     check_refused_input_reports_once (FALSE);
     check_refused_input_reports_once (TRUE);
     check_refused_picture_during_drain ();
