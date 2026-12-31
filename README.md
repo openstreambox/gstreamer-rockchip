@@ -15,6 +15,10 @@ Trixie. We have not tested them on a board yet.
 
 - The encoder avoids a bitrate calculation overflow at 59.94 and 29.97 fps
   without changing the frame rate it reports. It restores settings after a restart.
+- If MPP returns an empty packet for an H.264 or H.265 picture that the
+  encoder was not allowed to drop, the encoder tries to restart and requests
+  a key picture. In host tests at 30 to 60 fps, MPP often crashed after
+  an H.264 picture failed, before the encoder could recover.
 - H.264 reports the profile that peers expect and offers `level=auto`.
   H.264 and H.265 apply the new level to the first resized picture.
 - A stuck bitrate change or key frame request can now raise an error while
@@ -24,6 +28,8 @@ Trixie. We have not tested them on a board yet.
   In the H.264 test, input resumed after 2.5 seconds without an error.
 - The JPEG decoder releases pending packets on stop, reports failed output
   calls and stops scaling when the input returns to the requested size.
+  At end of stream it waits up to two seconds without progress for the
+  last MJPEG picture before reporting an error.
 - The compositor passes inset opacity to RGA. Tests also cover moving and
   removing the inset while a frame is being drawn.
 - The MPP converter warns once about misaligned input. The X11 sink handles
@@ -158,12 +164,9 @@ The interposer is excluded from production builds and is never installed.
 
 ## Kernel fault bridge (opt-in)
 
-A real RK3588 encode fault — an RKVENC job timeout, a reset, or the ~500 ms
-timeout consequence of an IOMMU page fault — cannot reach the encoder's bounded
-restart through libmpp. The pinned library's async return set is only
-`MPP_OK` / `MPP_NOK` / `MPP_ERR_TIMEOUT`, and the plugin deliberately treats the
-latter two as non-restartable, so `encoder-restarts` could never move for a
-hardware fault however badly the silicon behaved.
+The pinned MPP library's return codes do not identify a hardware fault.
+An empty packet can signal a failed picture, but when the encoder allows
+drops it cannot tell a failure from an intentional drop.
 
 The bridge supplies that signal **around** libmpp instead of through it. The
 RK3588 media island already publishes a complete session→task→fault correlation

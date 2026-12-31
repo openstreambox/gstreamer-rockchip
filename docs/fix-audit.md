@@ -82,13 +82,13 @@ Host tests and hosted arm64 CI covered the code below. No board results yet. Use
 `meson test -C build --list` to find the suite, then run
 `meson test -C build --print-errorlogs 'rockchipmpp enc-framerate'`
 with the chosen suite name. Decoder checks are in `tests/mpp_decoder_seam.c`.
-Profile and level tests are in `tests/mpp_gstharness.c`. Build Check run
-`52885947023` verified the plugin's MPP symbols against the pinned runtime
-on both arm64 builds. This was a check of the combined plugin, not a
+Profile and level tests are in `tests/mpp_gstharness.c`. Build Check runs
+`52885947023` and `52915118547` verified the plugin's MPP symbols against
+the pinned runtime on both arm64 builds. Each run checked the combined plugin, not a
 separate symbol comparison for each commit.
 
-The review column records independent verdicts on the listed fixes. The
-extra flush tests still need review. They were added after the decoder review.
+The review column records independent verdicts. Where a review confirmed
+only the corrected pair of commits, the verdict is on the second row.
 
 | Provenance SHA | Red/green outputs (host test and result) | Hardware gate | MPP ABI closure | Reviewer verdict |
 |---|---|---|---|---|
@@ -154,13 +154,26 @@ extra flush tests still need review. They were added after the decoder review.
 | `3f353c590dfcc2c009427c6a398fafd67e4fb9da` | `check_stuck_drain_reports_before_reset`: one decode error arrived before the blocked reset returned. | hardware-independent | Build Check `52885947023` | confirmed |
 | `f029f3119a46e6b1d4d651781ef4edf33cd4ec3e` | `check_outdated_frames_are_logged`: the decoder named each older input it dropped. | hardware-independent | Build Check `52885947023` | confirmed |
 | `303ceaf3fd4d436303036b5c748876926619fcbb` | `check_refused_input_reports_once`: a failed output call after input refusal did not send a second error. | hardware-independent | Build Check `52885947023` | confirmed |
-| `faf0b00127d2c937d1c4d1cb52a0ec218c90d64d` | `check_flush_during_expired_input_retry` and `check_jpeg_handoff`: flushing cancelled a retry and a JPEG drain. | hardware-independent | test only | needs-human-review |
+| `faf0b00127d2c937d1c4d1cb52a0ec218c90d64d` | `check_flush_during_expired_input_retry` and `check_jpeg_handoff`: flushing cancelled a retry and a JPEG drain. | hardware-independent | test only | confirmed |
 | `eac36a2736e86eae71b6cd5d84f3212d0028190f` | `test_system_memory_alignment_warning_preserves_conversion`: the test used the normal conversion path with a substitute RGA backend. | hardware-independent | Build Check `52885947023` | confirmed |
 | `7889b51f370c9b8e8e7bd4c5f70f77695727d852` | `rkximage modifier mask` and `rkximage aspect ratio` ran under the address checker. | hardware-independent | CI only | confirmed |
 | `a7ae3bfb53cd077c9cda0a9e24a288420f7f2d07` | `check_rkximage` in `ci/tsan-harness.test.sh` rejected missing, wrong and duplicate passes. | hardware-independent | CI only | confirmed |
 | `6771756dab68b5e807685c10228121da4bc948a2` | `ci/tsan-glib.test.sh` checked the loaded GLib version and instrumentation. It did not test download retries. | hardware-independent | CI only | confirmed |
 | `f8635d0dbe31b27406d63e31f484bb22f946a978` | `ci/tsan-harness.test.sh` checked both groups of the 52-case harness and rejected reordered results. | hardware-independent | CI only | confirmed |
 | `025de30f62557dda540f194fa54e208e14234eb6` | `ci/tsan-harness.test.sh` checked both stall groups and rejected missing or repeated cases. | hardware-independent | CI only | confirmed |
+| `d1c72a2d700f20060464ebcfe7b8509427c6cd98` | `test_eos_delivers_late_picture_before_reset` received all three pictures instead of two. `test_eos_reports_stall_before_reset` saw the error before reset. | hardware-independent | Build Check `52915118547` | confirmed |
+| `f787fa22f4cdecb227637f85973e28a45d23277c` | `check_stuck_drain_reports_before_reset` and `check_refused_input_reports_once` ran in separate groups. All seven checks passed. | hardware-independent | test only | confirmed |
+| `65cd214fa1bd9b71ab8be4ed3faf414cd116d9ff` | `test_eos_reports_stall_before_reset` failed when the shorter wait let reset start without an error. The next fix restored the full wait. | hardware-independent | Build Check `52915118547` | needs-human-review |
+| `5d0ea99eaa162c2d379e79e019f1dc85e986920c` | `test_eos_backpressure_is_bounded_and_not_reported_as_success` reported refused input promptly. `test_immediate_eos_delivers_queued_picture_before_reset` kept the picture delayed by 500 ms. | hardware-independent | Build Check `52915118547` | confirmed |
+| `d8e4c354804da648f2bb9c906cbe630c092d8e8d` | `check_jpeg_last_picture` kept the last picture after 500 ms at end of stream and 1.5 s on a format change. `test_jpeg_drain_retries_mpp_nok_until_deadline` saw one error after two seconds. | hardware-independent | Build Check `52915118547` | needs-human-review |
+| `9299b60424f3bf8ae12a51cbfae57d8cdb5b96b7` | `test_mock_empty_poll_keeps_last_picture_before_eos` received the last picture before the end marker even after an empty poll. | hardware-independent | test only | confirmed |
+| `c800a71af605712258506101c3575b0d18fd48cc` | `test_flush_wakes_pending_full_frame` waited for conversion before sending flush events. This left direct reset untested until the next fix. | hardware-independent | test only | needs-human-review |
+| `13c72ccabdfceba1cd830d148c2600ba90674e79` | `test_flush_wakes_pending_full_frame` and `test_flush_events_wake_pending_full_frame` each cancelled the blocked push within one second. | hardware-independent | test only | confirmed |
+| `a368d37057156bb3bf034a7b7a650f8cecd272ac` | `test_empty_packet_restarts_with_key_picture` saw one restart instead of none. `test_rate_control_drop_keeps_context` saw none when drops were allowed. | hardware-independent | Build Check `52915118547` | needs-human-review |
+| `c54993b2b21427332db715d4765af0fdfb03e6db` | `test_failed_packet_without_input_metadata` and `test_failed_packet_returned_during_restart` checked that each returned input was released once. | hardware-independent | Build Check `52915118547` | needs-human-review |
+| `6f827a5c4be1e55503052f8134b2e47009a50ac4` | `test_rebuilt_failure_is_not_counted_again` saw one restart per failure. `test_rebuild_starts_a_new_fault_count` counted new faults from zero. | hardware-independent | Build Check `52915118547` | needs-human-review |
+| `d8c17458432ea7c4e59f352b5b7b4556a673dc14` | `check_jpeg_last_picture` built without RGA. The first change also excluded a stop check that needed no conversion. | hardware-independent | test only | needs-human-review |
+| `6e462a559cb9ed19fbe42201e4de9114dbaa7fc1` | `check_jpeg_interrupted_stop` ran without RGA and released both pending packets exactly once. | hardware-independent | test only | confirmed |
 
 ### Preserve JPEG input poll and dequeue statuses
 

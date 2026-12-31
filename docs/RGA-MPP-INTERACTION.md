@@ -900,6 +900,11 @@ would miss frame deadlines silently.
 
 ## `mppjpegdec` tries MPP's own post-processor first
 
+At end of stream the last MJPEG picture can still occupy the input slot
+needed for the end marker. The decoder reports one error before reset
+after two seconds without output progress. Getting the slot does not
+restart the timer. A flush cancels the wait.
+
 The decoder checks again on each format change. With output fixed at 720p,
 the host test switched from 720p to 1080p and back. Only the middle picture
 needed scaling. The test checked NV12 and NV16 output, not pixel quality.
