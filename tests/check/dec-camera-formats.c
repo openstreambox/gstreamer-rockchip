@@ -89,6 +89,7 @@ typedef struct {
   const Camera *camera;
   gint n, d;
   guint count, decoded, jobs, converted;
+  gboolean real_silence;
   Size size[5];
   GstClockTime pts[5];
 } Stream;
@@ -191,9 +192,9 @@ send_picture (GstHarness * h, Stream * s, guint i)
 {
   Size size = s->size[i];
   gboolean jpeg = s->camera->jpeg;
-  gboolean change = i >= 3;
+  gboolean change = !s->real_silence && i >= 3;
   GstClockTime duration = gst_util_uint64_scale (GST_SECOND, s->d, s->n);
-  gsize bytes = i == 2 ? size.w * size.h + 4097 : 1024;
+  gsize bytes = !s->real_silence && i == 2 ? size.w * size.h + 4097 : 1024;
   GstBuffer *buf = gst_buffer_new_allocate (NULL, bytes, NULL);
   GThread *thread = NULL;
   Refusal refusal = { .jpeg = jpeg };
@@ -213,7 +214,7 @@ send_picture (GstHarness * h, Stream * s, guint i)
     }
   }
   mpp_mock_dec_set_strides (GST_ROUND_UP_16 (size.w), GST_ROUND_UP_16 (size.h));
-  if (i == 2) {
+  if (!s->real_silence && i == 2) {
     g_assert_true (gst_harness_set_time (h, 2500 * GST_MSECOND));
     refusal.before = jpeg ? mpp_mock_jpeg_input_poll_calls () :
         mpp_mock_dec_put_calls ();
@@ -233,10 +234,25 @@ send_picture (GstHarness * h, Stream * s, guint i)
   if (thread)
     g_thread_join (thread);
   g_assert_cmpint (flow, ==, GST_FLOW_OK);
-  /* Only the changing stream needs boundaries before the next stimulus.
-   * Let EOS drain both pictures of each steady-state pair. */
+  /* Let EOS drain steady pairs. Synchronize before a pause or resize. */
   if (s->count > 2)
     await_count (mpp_mock_dec_accounted_outputs, i + 1);
+}
+
+static void
+wait_for_camera (GstBus * bus)
+{
+  /* No input, refused packet or clock advance. An idle decoder must not
+   * report a stall even after the two-second refusal deadline. */
+  gint64 start = g_get_monotonic_time ();
+  g_autoptr (GstMessage) msg = gst_bus_timed_pop_filtered (bus,
+      2500 * GST_MSECOND, GST_MESSAGE_ERROR);
+  if (msg) {
+    GError *error = NULL;
+    gst_message_parse_error (msg, &error, NULL);
+    g_error ("Decoder failed during camera silence: %s", error->message);
+  }
+  g_assert_cmpint (g_get_monotonic_time () - start, >=, 2500000);
 }
 
 static void
@@ -248,6 +264,7 @@ run (Stream * s)
   GstMppRgaBackend *backend = gst_mpp_rga_backend_new (&ops, s);
   GstAllocator *heap = g_object_new (camera_heap_get_type (), NULL);
   GstElement *bin = gst_bin_new (NULL);
+  g_autoptr (GstBus) bus = s->real_silence ? gst_bus_new () : NULL;
   GstElement *decoder = gst_element_factory_make (s->camera->jpeg ?
       "mppjpegdec" : "mppvideodec", NULL);
   GstElement *convert = g_object_new (GST_TYPE_RGA_CONVERT, NULL);
@@ -264,6 +281,8 @@ run (Stream * s)
   gst_rga_convert_set_backend_for_test (GST_RGA_CONVERT (convert), backend);
   gst_rga_convert_set_allocator_for_test (GST_RGA_CONVERT (convert), heap);
   gst_bin_add_many (GST_BIN (bin), decoder, convert, NULL);
+  if (bus)
+    gst_element_set_bus (bin, bus);
   g_assert_true (gst_element_link (decoder, convert));
   for (guint i = 0; i < 2; i++) {
     const gchar *name = i ? "src" : "sink";
@@ -275,9 +294,22 @@ run (Stream * s)
   h = gst_harness_new_with_element (bin, "sink", "src");
   gst_harness_set_propose_allocator (h, heap, NULL);
   gst_harness_set_sink_caps_str (h, "video/x-raw(memory:DMABuf),format=NV12");
-  for (guint i = 0; i < s->count; i++)
+  for (guint i = 0; i < s->count; i++) {
+    if (s->real_silence && i == 2) {
+      g_assert_cmpuint (gst_harness_buffers_received (h), ==, 1);
+      wait_for_camera (bus);
+    }
     send_picture (h, s, i);
+  }
+  /* The first resumed picture must reach the converter before EOS. */
+  if (s->real_silence)
+    g_assert_cmpuint (gst_harness_buffers_received (h), ==, 3);
   g_assert_true (gst_harness_push_event (h, gst_event_new_eos ()));
+  if (bus) {
+    g_assert_null (gst_bus_pop_filtered (bus, GST_MESSAGE_ERROR));
+    /* Queued teardown messages would keep their source bin alive. */
+    gst_element_set_bus (bin, NULL);
+  }
   g_assert_cmpuint (gst_harness_buffers_received (h), ==, s->count);
   gst_harness_teardown (h);
   gst_object_unref (bin);
@@ -305,6 +337,8 @@ main (int argc, char **argv)
   const gint rates[][2] = { {30, 1}, {60000, 1001}, {10000000, 333333} };
 
   gst_init (&argc, &argv);
+  run (&(Stream) { .camera = &cameras[0], .n = 30, .d = 1, .count = 4,
+      .real_silence = TRUE, .size = {sizes[1], sizes[1], sizes[1], sizes[1]} });
   for (guint c = 0; c < G_N_ELEMENTS (cameras); c++) {
     run (&(Stream) { .camera = &cameras[c], .n = 30, .d = 1, .count = 5,
         .size = {sizes[0], sizes[0], sizes[0], sizes[2], sizes[0]} });
