@@ -2693,13 +2693,16 @@ check_jpeg_late_output (void)
   stop_decoder (h);
 }
 
-#ifdef HAVE_RGA
 static void
 check_jpeg_interrupted_stop (void)
 {
   guint i;
 
+#ifdef HAVE_RGA
   for (i = 0; i < 21; i++) {
+#else
+  for (i = 20; i < 21; i++) {
+#endif
     GstHarness *h = start_jpeg (i % 2, i == 20 ? DEC_WIDTH : 160);
     gint64 start;
 
@@ -2707,6 +2710,7 @@ check_jpeg_interrupted_stop (void)
     g_assert_cmpint (gst_harness_push (h, make_input_buffer (0)), ==, GST_FLOW_OK);
     g_assert_cmpint (gst_harness_push (h, make_input_buffer (1)), ==, GST_FLOW_OK);
     g_assert_cmpuint (mpp_mock_jpeg_attached (), ==, 2);
+#ifdef HAVE_RGA
     if (i < 20) {
       mpp_mock_jpeg_fail_next_conversion ();
       mpp_mock_dec_set_output_paused (FALSE);
@@ -2714,6 +2718,7 @@ check_jpeg_interrupted_stop (void)
       g_assert_cmpuint (mpp_mock_jpeg_released (), ==, 1);
       g_assert_null (gst_harness_try_pull (h));
     }
+#endif
 
     /* Last case: even teardown cannot poll the two attached packets. */
     start = g_get_monotonic_time ();
@@ -2727,9 +2732,12 @@ check_jpeg_interrupted_stop (void)
     mpp_mock_dec_disarm ();
     reclaim_mock_packets ();
   }
+#ifdef HAVE_RGA
   g_print ("JPEG: 20 interrupted stops and one withheld pair released once\n");
-}
+#else
+  g_print ("JPEG: withheld pair released once\n");
 #endif
+}
 
 static gint late_polls;
 
@@ -3720,9 +3728,7 @@ main (int argc, char **argv)
     check_jpeg_last_picture (finish_decoder_thread, 500);
     check_jpeg_last_picture (change_format_thread, 1500);
     check_jpeg_late_output ();
-#ifdef HAVE_RGA
     check_jpeg_interrupted_stop ();
-#endif
     check_jpeg_slow_stop ();
     check_poll_during_flush (start_jpeg (FALSE, DEC_WIDTH));
     check_output_failure (start_jpeg (FALSE, DEC_WIDTH), FALSE);
