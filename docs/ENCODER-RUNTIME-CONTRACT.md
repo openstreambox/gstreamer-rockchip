@@ -313,9 +313,12 @@ allowed in any ten-second window. A fourth failure posts
 read-only `encoder-restarts` property reports successful restarts over the
 element lifetime.
 
-In H.264 and H.265 mock tests, an empty packet triggered one restart and
-a key picture unless the settings allowed drops when the encoder submitted
-that picture. Later changes to those settings did not affect the decision.
+During live H.264 or H.265 encoding, an empty packet triggers a restart
+attempt only if drops were disabled when the encoder submitted that picture.
+Later changes to those settings do not affect the decision. An empty packet
+does not trigger a restart during a flush, a format change or an end-of-stream
+drain. Only after a successful restart does the encoder request a key picture
+on the next input.
 
 **With H.264 at 30 to 60 fps, MPP often still crashes after a failed picture.**
 By the time the failure is reported, MPP already holds the next pictures, and the
@@ -351,7 +354,8 @@ not from this PTS.
 
 In the older builds below, neither the return codes nor an empty packet
 triggered a restart on a hardware task failure. In 1.15.0 an empty packet
-can trigger recovery, but it still does not identify the cause.
+can trigger recovery during live encoding, but it still does not identify
+the cause.
 
 Verified against installed `.4` source
 `f8960191ea14360347ceb9b96b6dce72f26b743d` and main

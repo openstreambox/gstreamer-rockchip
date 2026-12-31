@@ -15,9 +15,11 @@ Trixie. We have not tested them on a board yet.
 
 - The encoder avoids a bitrate calculation overflow at 59.94 and 29.97 fps
   without changing the frame rate it reports. It restores settings after a restart.
-- If MPP returns an empty packet for an H.264 or H.265 picture that the
-  encoder was not allowed to drop, the encoder tries to restart and requests
-  a key picture. In host tests at 30 to 60 fps, MPP often crashed after
+- During live H.264 or H.265 encoding, an empty packet triggers a restart
+  attempt if drops were disabled for that picture. This does not happen
+  during a flush, a format change or an end-of-stream drain. After a
+  successful restart, the encoder requests a key picture on the next input.
+  In host tests at 30 to 60 fps, MPP often crashed after
   an H.264 picture failed, before the encoder could recover.
 - H.264 reports the profile that peers expect and offers `level=auto`.
   H.264 and H.265 apply the new level to the first resized picture.
