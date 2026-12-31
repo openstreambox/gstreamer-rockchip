@@ -5,6 +5,24 @@ This public CeraLive fork maintains and validates the H.264/H.265 encoder and
 decoder paths used by the CeraLive streaming stack, and extends the upstream
 nine-factory plugin set to eleven with two first-party librga elements.
 
+## CeraLive 1.15.0
+
+1.15.0 is our fork version. Upstream stays at 1.14.4. The first package
+version in this series is `1.15.0+ceralive.1`.
+
+Host tests covered these changes. We have not tested them on a board yet.
+
+- The encoder avoids a bitrate calculation overflow at 59.94 and 29.97 fps
+  without changing the frame rate it reports. It restores settings after a restart.
+- The encoder and video decoder report stalled work. A pause in camera input
+  alone does not trigger an error. The decoder keeps the last picture at end of stream.
+- The compositor passes inset opacity to RGA. Tests also cover moving and
+  removing the inset while a frame is being drawn.
+- The MPP converter warns once about misaligned input. The X11 sink handles
+  high modifier bits and fills the render area when aspect preservation is off.
+
+See the [host tests for each fix](docs/fix-audit.md#1150-host-tests).
+
 ## Maintainer notice
 
 This fork is maintained by **CeraLive** at

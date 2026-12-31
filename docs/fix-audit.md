@@ -76,6 +76,54 @@ the distinction could be misread.
 
 ## Rows
 
+### 1.15.0 host tests
+
+These checks cover software only. No board results yet. Use
+`meson test -C build --list` to find the suite, then run
+`meson test -C build --print-errorlogs 'rockchipmpp enc-framerate'`
+with the chosen suite name. Decoder checks are in `tests/mpp_decoder_seam.c`. The ABI
+column marks pending comparisons of MPP symbols, not a pass.
+
+| Provenance SHA | Red/green outputs (host test and result) | Hardware gate | MPP ABI closure | Reviewer verdict |
+|---|---|---|---|---|
+| `95c545474c5b56f7874cbebec923cff28e923daa` | Decoder under ThreadSanitizer: packet submission raced with flush and task updates. The synchronized run passed. | hardware-independent | pending | needs-human-review |
+| `f250a32ead6918bf6d81f0c497c40e5140c32ef4` | `rkximage modifier mask`: shifting by 31 failed. The 64-bit mask passed all 16 cases. | hardware-independent | not linked to MPP | needs-human-review |
+| `e40667c62e92276feee72473bceaec395770d12d` | `rkximage aspect ratio`: with aspect preservation off, the image filled 1920 pixels instead of 1440. | hardware-independent | not linked to MPP | needs-human-review |
+| `34b00dbbde49261b95a3047e3be0f9140fdd5283` | `test_custom_resize_keeps_sampled_rectangle`: a live edit mixed positions. The frame now keeps its original rectangle. | hardware-independent | pending | needs-human-review |
+| `2b0f978c61477eb6137b1c81b7651497b97ba9f4` | `test_remove_inset_before_and_after_layout_read`: removal blocked before the layout fix. Both cases already passed when this test was added. | hardware-independent | test only | needs-human-review |
+| `6ec1cb9f02aa20dce25b23acb08ea42bceaf25a6` | `rgacompositor`: a change in blend order affected a frame already being drawn. Now it starts on the next frame. | hardware-independent | pending | needs-human-review |
+| `03160b1a3bd75faae4e155285eebadf2fdae9133` | `test_inset_alpha_reaches_improcess_destination`: the middle value was 0 instead of 128. All three values passed. | hardware-independent | pending | needs-human-review |
+| `37b2eb8a69b606e55f663aace5d18fd6f0a34c11` | `rga-alignment`: ten misaligned inputs gave no warning. Now they give one and keep their addresses. | hardware-independent | pending | needs-human-review |
+| `15a5d1359fb7229e128f844b30522cc6b9a42eae` | `rga-alignment`: disabling RGA now avoids opening the backend. | hardware-independent | pending | needs-human-review |
+| `adb0d95f2bff5698577acacfd7f1e95f25807d75` | `rga-alignment`: disabled RGA no longer warns about alignment. | hardware-independent | pending | needs-human-review |
+| `abfb8b34640e91460479c95a656d85dc55e7c9b6` | `enc-framerate`: MPP got 60000/1001. It now gets 1978/33 without changing stream caps. | hardware-independent | pending | needs-human-review |
+| `ed163f8f0cb9d3db91a0df02bbd520f2b3124e56` | `enc-framerate`: refusing the old anti-flicker name blocked startup. Now either name works and refusing both still fails. | hardware-independent | pending | needs-human-review |
+| `a40b15cd65335e30006f14582a0a1173d384f8c5` | `enc-framerate`: at 100 Mbps the calculated peak fell from 106250000 to 104857599 bits per second. | hardware-independent | pending | needs-human-review |
+| `ec1364dd83b677e0b79d916d495e53bbb2d1e74d` | `enc-framerate`: an explicit peak above the limit is capped only for MPP. The property keeps its value. | hardware-independent | pending | needs-human-review |
+| `57e2c600350a9b60fb7cd85222e4d11445ad510c` | `check_input_waits`: repeated refusals outlasted three seconds. They now fail after two seconds without progress or stop on flush. | hardware-independent | pending | needs-human-review |
+| `37739e049efa49dcf976094aa8e76b2f72a6e047` | `check_drain_wait` and `check_push_pause`: a lost end marker now times out. A five-second downstream pause still passes. | hardware-independent | pending | needs-human-review |
+| `ef7288b541e1a3dbf1debf091046bbf9da5333d2` | `check_picture_eos`: the last picture was missing. It now arrives once before the stream ends. | hardware-independent | pending | needs-human-review |
+| `ab4e1cc436d4f0203bd6227aa9fe974a7befd18c` | `check_close_timestamps`: a picture was off by 3 ms. The nearest timestamp within 5 ms now wins. | hardware-independent | pending | needs-human-review |
+| `68cb5259deb9f290ea10583f8f11ab8ffa1151c5` | `check_group_detach`: the allocator was gone at detach. It now survives until the group is detached. | hardware-independent | pending | needs-human-review |
+| `a40c9cb8c34bdc0de663bf99dc44190390396cde` | `check_rejected_compression`: rejected AFBC and RFBC formats no longer retain output state. | hardware-independent | pending | needs-human-review |
+| `c7e3165184eacdae071d0452bb7763806d0d450a` | `check_hd_round_trip`: scaling stayed on after the source returned to 1080p. Direct delivery now resumes. | hardware-independent | pending | needs-human-review |
+| `06099fe493ac619cf433f295c3481e466223023d` | `check_output_failure`: rejected size changes and hard output failures now report a decode error instead of going silent. | hardware-independent | pending | needs-human-review |
+| `7fe95acfd6165985b3e3da0438d3355397f396d4` | `check_failed_format_drain`: a failed drain used to accept new caps. It now preserves the old format for retry. | hardware-independent | pending | needs-human-review |
+| `658e2ef4aa5a4e83a46d1b51e0ee5080666c7a50` | `check_flush_at_shutdown_handoff`: a flush during shutdown now cancels the wait instead of timing out. | hardware-independent | pending | needs-human-review |
+| `f956e9beb00241947d596434781052a0a33d975f` | `check_combined_drain_deadline`: sending and waiting for the end marker now share two seconds instead of taking 3.5 seconds. | hardware-independent | pending | needs-human-review |
+| `59517257b32d5e7350ade3e55191f10499e8d2a0` | `check_flush_after_admission`: an active flush now prevents all three inputs from reaching MPP instead of retrying them. | hardware-independent | pending | needs-human-review |
+| `68eddbcf69b7859b7990fd9fdcbfd15665b551c8` | `enc-teardown`: flushing a full queue timed out. Two flush cycles now finish. | hardware-independent | pending | needs-human-review |
+| `6b82f4fef7b30b95050e00e7c43cc5597da416f3` | `enc-teardown`: stopping sent 115200 bytes of raw pixels. Cancelled input now sends none. | hardware-independent | pending | needs-human-review |
+| `ec60f00066e132fe3f92aab050c0eb94b01700cd` | `enc-teardown`: after a refused setting the next packet now keeps its own timestamp. | hardware-independent | pending | needs-human-review |
+| `4b0d5d2a9154ef24735393715d6e488ed0eac9fd` | `enc-dmabuf`: the first picture used the next stride of 352. It now keeps 320. | hardware-independent | pending | needs-human-review |
+| `e7ffb91b09262cc73245b9fa56d35d3ed86407d2` | `enc-teardown`: late caps and flush completion no longer restart output during stop. | hardware-independent | pending | needs-human-review |
+| `fc87ac6d3aa843595370666b28f08de43a9be048` | `enc-stall`: silence and repeated refusals now give one error after two seconds of pending work. Idle and slow peers pass. | hardware-independent | pending | needs-human-review |
+| `c1bb6937784d9141a640ba66e34c5d14615854b2` | `enc-restart`: the replacement encoder used defaults. It now restores accepted settings or reports failure. | hardware-independent | pending | needs-human-review |
+| `40e22587848657e054127dd9d0281f0ce9830496` | `enc-stall`: a late packet crossed into the next segment. New input now waits for a clean reset or fails. | hardware-independent | pending | needs-human-review |
+| `7315a29bfa489d3b1d141969c0e802b47f71f00a` | `enc-teardown`: flushing during a settings change now returns flushing instead of a hard error. | hardware-independent | pending | needs-human-review |
+| `3b588c5b067357339624019971ba28f8b69969da` | `enc-framerate`: refused header and SEI settings now get a second attempt. Pending settings no longer relabel packets. | hardware-independent | pending | needs-human-review |
+| `c47b4868848c2469cee5d983d5011aceb4206c0f` | `enc-restart`: a restart lost pending layer and size changes. Refused changes now stay pending for retry. | hardware-independent | pending | needs-human-review |
+
 ### Preserve JPEG input poll and dequeue statuses
 
 1. **Provenance SHA** — first-party correction against task baseline

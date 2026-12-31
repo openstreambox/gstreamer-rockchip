@@ -114,6 +114,13 @@ three d5 fit cells.
 
 ## Compositor pattern contract
 
+In 1.15.0 the compositor reads the blend order while it holds the pad list
+lock. Removing the inset does not require the layout lock. Separate position
+and size changes can still show an intermediate layout. Host tests moved
+and removed the inset during rendering. For opacity 0, 128/255 and 1, they
+checked for 0, 128 and 255 on the blend destination. They
+did not check pixels on a board.
+
 [EXISTS] `pat` is the second input image (hardware `src1`), and `prect` selects
 its source crop; it is not a destination canvas or an instruction to scale that
 image into `drect`. Larger backing storage is legal, but its **active crop** must
@@ -708,6 +715,11 @@ must track the kernel, not diverge from it.
 
 ## Where librga meets MPP's allocation contract
 
+With RGA enabled, the MPP converter warns once per process if a mapped
+input address in system memory is not aligned to 16 bytes. It passes the
+same address to RGA. The host test checked one warning in ten conversions
+and none for aligned memory or DMA-BUF. It did not check image quality.
+
 RGA never allocates the frames it operates on. Every conversion in this tree is
 "MPP (or a dma-heap pool) owns the buffer, RGA borrows its file descriptor for
 the duration of one job". Four consequences follow, and each is enforced rather
@@ -831,6 +843,11 @@ guarded. `grep -n gst_video_frame_copy gst/rockchipmpp/*.c gst/rockchiprga/*.c`
 returning exactly one hit is a standing invariant.
 
 ### `mppvideodec` / `mppjpegdec` — the decoder never retries on the CPU
+
+`mppvideodec` checks whether it still needs conversion after a size change.
+In the host test a 1080p source switched to 720p and back with output fixed
+at 1080p. Only the middle picture needed scaling. The test checked which
+path ran, not the scaled pixels.
 
 The decoder has **no CPU-copy path at all**, and `GST_MPP_ALLOW_CPU_COPY` does
 not reach it. In `gst_mpp_dec_get_gst_buffer()`, if conversion is required and

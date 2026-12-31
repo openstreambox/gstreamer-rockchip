@@ -1,5 +1,19 @@
 # Encoder runtime contract
 
+## Rate control and settings in 1.15.0 [EXISTS, host tests]
+
+The encoder gives MPP a smaller fraction for rate control when the original
+one could overflow its bitrate calculation. For example, MPP gets `1978/33`
+while the stream still reports `60000/1001`. A live bitrate change keeps
+that fraction. At a 100 Mbps target, the encoder limits the peak sent to
+MPP to 104,857,599 bits per second. Reading `bitrate-max` still returns
+the requested value.
+
+Each encoder tries `tune:anti_flicker_str` first. If MPP refuses it, the
+encoder tries `tune:atf_str` and remembers which name worked. If neither
+works, setup fails. `enc-framerate` checks the settings and stream caps,
+not the bitrate delivered by a board.
+
 ## Replacement encoder context [EXISTS, host regression]
 
 The restart path reads defaults from the new context and writes the last
