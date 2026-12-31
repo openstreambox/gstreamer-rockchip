@@ -24,18 +24,23 @@ short-lived thread watches each of these calls and takes neither the stream
 lock nor the encoder mutex. It posts the same error two seconds after the last
 accepted picture or returned packet, but never within the first second of the
 call. The error therefore arrives two to three seconds after the stall began.
-With no picture pending, the two seconds start with the call. A call that
-returns before its limit posts nothing, however slow it was. A call that needs
-longer counts as stuck.
+One settings update makes several calls, each with its own limit, so a slow
+call before the stuck one can delay the error further. With no picture pending,
+the two seconds start with the call. A call that returns before its limit posts
+nothing, however slow it was. A call that needs longer counts as stuck.
 
 The error does not free the encoder. Input, flush and stop wait until the call
 returns, and forever if it never does. If it returns late there is no second
 error, no further picture is submitted, and input returns an error until a
-flush or a new start.
+flush, a format change or a new start. A flush or format change clears the
+error only if every submitted picture has come back.
 
 These can still block without an error: starting MPP, replacing a lost context,
-MPP reset or destroy during a flush, end of stream, caps change or stop, and a
-stuck picture conversion. They remain the engine watchdog’s responsibility.
+sending a picture when MPP accepts only one at a time (every codec except H.264
+and H.265 on RK3588 and RK3576, and JPEG on RK3588), MPP reset or destroy during
+a flush, end of stream, caps change or stop, a stuck picture conversion, and a
+call whose watching thread could not start, which logs a warning. They remain
+the engine watchdog’s responsibility.
 `enc-stall` checks the output loop. `enc-call-stall` holds a bitrate change and
 a key frame request inside a mock MPP, both stuck and slow. No board has shown
 a stuck call yet.
