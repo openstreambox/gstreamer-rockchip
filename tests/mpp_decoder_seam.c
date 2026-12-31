@@ -3095,7 +3095,7 @@ check_stuck_drain_reports_before_reset (void)
 
 /* A source ends the stream after an error, which drains the stuck decoder. */
 static void
-check_refused_input_reports_once (void)
+check_refused_input_reports_once (gboolean output_fails)
 {
   GstHarness *h = start_decoder (FALSE);
   GstBus *bus = watch_errors (h);
@@ -3105,6 +3105,10 @@ check_refused_input_reports_once (void)
   mpp_mock_dec_set_put_result (0, MPP_ERR_BUFFER_FULL);
   g_assert_cmpint (gst_harness_push (h, make_input_buffer (1)), ==, GST_FLOW_ERROR);
   g_assert_cmpuint (take_errors (bus), ==, 1);
+  if (output_fails) {
+    mpp_mock_dec_set_next_output_result (MPP_ERR_INIT);
+    wait_for_decoder_pause (h);
+  }
   g_assert_cmpint (finish_decoder (h), ==, GST_FLOW_ERROR);
   g_assert_cmpuint (take_errors (bus), ==, 0);
   stop_watched_decoder (h, bus);
@@ -3621,7 +3625,8 @@ main (int argc, char **argv)
   if (argc == 2 && !strcmp (argv[1], "stuck")) {
     check_stuck_drain_reports_before_reset ();
     check_flush_during_refused_drain ();
-    check_refused_input_reports_once ();
+    check_refused_input_reports_once (FALSE);
+    check_refused_input_reports_once (TRUE);
     check_refused_picture_during_drain ();
     check_camera_pause_and_slow_drain ();
     goto done;

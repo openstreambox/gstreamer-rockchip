@@ -269,9 +269,10 @@ gst_mpp_dec_output_failed (GstVideoDecoder * decoder, gint generation,
   if (generation == g_atomic_int_get (&self->reset_generation) &&
       !gst_mpp_dec_sink_flushing (decoder) &&
       (!g_atomic_int_get (&self->flushing) || self->draining)) {
+    if (self->task_ret == GST_FLOW_OK && !self->drain_error_posted)
+      GST_ELEMENT_ERROR (self, STREAM, DECODE,
+          ("Failed to get decoder output"), ("MPP result %d", ret));
     self->task_ret = GST_FLOW_ERROR;
-    GST_ELEMENT_ERROR (self, STREAM, DECODE,
-        ("Failed to get decoder output"), ("MPP result %d", ret));
     gst_pad_pause_task (decoder->srcpad);
   }
   GST_VIDEO_DECODER_STREAM_UNLOCK (decoder);
