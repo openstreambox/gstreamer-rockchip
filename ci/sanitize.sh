@@ -12,6 +12,25 @@ run_sanitized_test() {
   local loop='' label=GstHarness
   shift 3
   local -a run=(timeout --kill-after=5 "$limit" "$@")
+  # GLib exits successfully even when -p selects no tests.
+  case "$mode:$name" in
+    'asan:rkximage modifier mask') selected=/rkximage/mask ;;
+    'asan:rkximage aspect ratio') selected=/rkximage/aspect ;;
+  esac
+  if [[ -n ${selected:-} ]]; then
+    local status=0
+    log=$("${run[@]}") || status=$?
+    printf '%s\n' "$log"
+    if ((status)); then return "$status"; fi
+    jq -Rse --arg path "$selected" '
+      split("\n") | map(select(test("^(#|TAP version [0-9]+$|$)") | not)) ==
+        ["ok 1 " + $path, "1..1"]
+    ' <<< "$log" > /dev/null || {
+      echo "Expected exactly one passing $selected case" >&2
+      return 1
+    }
+    return 0
+  fi
   if [[ $name == 'rockchiprga rgaconvert negotiation and DMA-BUF transform' ]]; then
     key=rgaconvert
     if [[ $mode == asan ]]; then sanitizer=ASan; fi
